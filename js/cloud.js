@@ -1,118 +1,74 @@
-// cloud.js — Capa de datos en la nube (Supabase). Reemplaza a la base local.
-// Expone el MISMO objeto `DB` (mismos métodos) que usaba la versión offline,
+// cloud.js — Capa de datos en la nube (Firebase Firestore).
+// Expone el MISMO objeto `DB` que usaba la versión anterior con Supabase,
 // para que app.js no cambie su forma de pedir/guardar datos.
-// Almacenamiento "a prueba de bloqueos": usa localStorage si se puede; si el
-// navegador lo bloquea (p. ej. Edge Tracking Prevention), cae a memoria.
-function storageSeguro() {
-  let ok = true;
-  try { const k = '__rv_test__'; localStorage.setItem(k, '1'); localStorage.removeItem(k); }
-  catch (e) { ok = false; }
-  if (ok) return window.localStorage;
-  const mem = {};
-  return {
-    getItem: (k) => (k in mem ? mem[k] : null),
-    setItem: (k, v) => { mem[k] = String(v); },
-    removeItem: (k) => { delete mem[k]; }
-  };
-}
 
-// Sin login: el cliente usa solo la clave pública (anon). El acceso ya no
-// requiere clave compartida; las políticas RLS en Supabase deben permitir
-// lectura/escritura al rol "anon" (ver supabase/migrations/0002_sin_login.sql).
-const sb = window.supabase
-  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
-      auth: {
-        persistSession: false,
-        storage: storageSeguro(),
-        lock: (_name, _opts, fn) => fn() // evita cuelgues por Web Locks API en Edge/Firefox
-      }
-    })
-  : null;
-
-// Mapeo entre nombres de campo de la app (camelCase) y columnas SQL (snake_case)
-const MAP = {
-  eventos: { horaEntrada: 'hora_entrada', horaSalida: 'hora_salida' },
-  registros: { eventoId: 'evento_id', colaboradorId: 'colaborador_id', minutosTarde: 'minutos_tarde' }
-};
-function toDB(store, obj) {
-  const m = MAP[store]; const o = {};
-  for (const k in obj) o[(m && m[k]) || k] = obj[k];
-  return o;
-}
-function fromDB(store, row) {
-  if (!row) return row;
-  const m = MAP[store]; if (!m) return { ...row };
-  const inv = {}; for (const k in m) inv[m[k]] = k;
-  const o = {}; for (const k in row) o[inv[k] || k] = row[k];
-  return o;
-}
+const db = firebase.firestore();
 
 const DB = (() => {
-  async function open() { return true; } // compatibilidad (no hace falta abrir nada)
+  function docData(d) {
+    return d.exists ? d.data() : null;
+  }
+  function snapData(snap) {
+    return snap.docs.map((d) => d.data());
+  }
 
   async function all(store) {
-    const { data, error } = await sb.from(store).select('*');
-    if (error) throw error;
-    return data.map((r) => fromDB(store, r));
+    return snapData(await db.collection(store).get());
   }
   async function get(store, id) {
-    const { data, error } = await sb.from(store).select('*').eq('id', id).maybeSingle();
-    if (error) throw error;
-    return data ? fromDB(store, data) : null;
+    return docData(await db.collection(store).doc(id).get());
   }
   async function put(store, obj) {
-    const { error } = await sb.from(store).upsert(toDB(store, obj));
-    if (error) throw error;
+    await db.collection(store).doc(obj.id).set(obj);
     return obj.id;
   }
   async function del(store, id) {
-    const { error } = await sb.from(store).delete().eq('id', id);
-    if (error) throw error;
+    await db.collection(store).doc(id).delete();
   }
   async function byIndex(store, index, value) {
-    let q = sb.from(store).select('*');
-    if (index === 'eventoId') q = q.eq('evento_id', value);
-    else if (index === 'colaboradorId') q = q.eq('colaborador_id', value);
-    else if (index === 'evento_colab') q = q.eq('evento_id', value[0]).eq('colaborador_id', value[1]);
-    else if (index === 'fecha') q = q.eq('fecha', value);
-    else if (index === 'activo') q = q.eq('activo', value);
-    const { data, error } = await q;
-    if (error) throw error;
-    return data.map((r) => fromDB(store, r));
+    let q = db.collection(store);
+    if (index === 'eventoId') q = q.where('eventoId', '==', value);
+    else if (index === 'colaboradorId') q = q.where('colaboradorId', '==', value);
+    else if (index === 'evento_colab') q = q.where('eventoId', '==', value[0]).where('colaboradorId', '==', value[1]);
+    else if (index === 'fecha') q = q.where('fecha', '==', value);
+    else if (index === 'activo') q = q.where('activo', '==', value);
+    return snapData(await q.get());
   }
   async function byRange(store, index, lower, upper) {
-    const { data, error } = await sb.from(store).select('*').gte(index, lower).lte(index, upper);
-    if (error) throw error;
-    return data.map((r) => fromDB(store, r));
+    return snapData(await db.collection(store).where(index, '>=', lower).where(index, '<=', upper).get());
   }
   async function clear(store) {
-    const { error } = await sb.from(store).delete().not('id', 'is', null);
-    if (error) throw error;
+    const snap = await db.collection(store).get();
+    if (snap.empty) return;
+    const batch = db.batch();
+    snap.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
   }
 
   async function getConfig() {
-    const { data, error } = await sb.from('config').select('*');
-    if (error) throw error;
-    const c = {}; (data || []).forEach((r) => (c[r.clave] = r.valor));
+    const snap = await db.collection('config').get();
+    const c = {};
+    snap.docs.forEach((d) => { c[d.id] = d.data().valor; });
     return c;
   }
   async function setConfig(clave, valor) {
-    const { error } = await sb.from('config').upsert({ clave, valor: String(valor) });
-    if (error) throw error;
+    await db.collection('config').doc(clave).set({ valor: String(valor) });
   }
 
   async function exportAll() {
-    const [colaboradores, eventos, registros, config] = await Promise.all([
-      all('colaboradores'), all('eventos'), all('registros'),
-      getConfig().then((c) => Object.entries(c).map(([clave, valor]) => ({ clave, valor })))
+    const [colaboradores, eventos, registros, cfg] = await Promise.all([
+      all('colaboradores'), all('eventos'), all('registros'), getConfig()
     ]);
-    return { app: 'Red de Vida', version: 'cloud', exportado: new Date().toISOString(),
-      colaboradores, eventos, registros, config };
+    return {
+      app: 'Red de Vida', version: 'firebase',
+      exportado: new Date().toISOString(),
+      colaboradores, eventos, registros,
+      config: Object.entries(cfg).map(([clave, valor]) => ({ clave, valor }))
+    };
   }
   async function importAll(data, { reemplazar = true } = {}) {
     if (!data || data.app !== 'Red de Vida') throw new Error('Archivo de respaldo no válido.');
     if (reemplazar) {
-      // registros primero (dependen de eventos/colaboradores)
       await clear('registros'); await clear('eventos'); await clear('colaboradores');
     }
     for (const c of data.colaboradores || []) await put('colaboradores', c);
@@ -121,5 +77,5 @@ const DB = (() => {
     for (const k of data.config || []) await setConfig(k.clave, k.valor);
   }
 
-  return { open, all, get, put, del, byIndex, byRange, clear, getConfig, setConfig, exportAll, importAll };
+  return { all, get, put, del, byIndex, byRange, clear, getConfig, setConfig, exportAll, importAll };
 })();

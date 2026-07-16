@@ -1,5 +1,8 @@
-// config.js — Conexión a Supabase (datos compartidos en la nube)
-// La publishable key es PÚBLICA y segura para el navegador (la protección real
-// la da Row Level Security + el inicio de sesión con la clave compartida).
-const SUPABASE_URL = 'https://yhhatkyrwnnhpewbnqil.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_W2LaRlFv1BWxf7cYKiID9g_xXNcjePQ';
+// config.js — Conexión a Firebase (datos compartidos en la nube)
+// Reemplaza estos valores con los de tu proyecto en console.firebase.google.com
+const FIREBASE_CONFIG = {
+  apiKey: "PEGA_TU_API_KEY_AQUI",
+  projectId: "PEGA_TU_PROJECT_ID_AQUI",
+  appId: "PEGA_TU_APP_ID_AQUI"
+};
+firebase.initializeApp(FIREBASE_CONFIG);
