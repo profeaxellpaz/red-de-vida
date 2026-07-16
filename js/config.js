@@ -1,8 +1,10 @@
 // config.js — Conexión a Firebase (datos compartidos en la nube)
-// Reemplaza estos valores con los de tu proyecto en console.firebase.google.com
 const FIREBASE_CONFIG = {
-  apiKey: "PEGA_TU_API_KEY_AQUI",
-  projectId: "PEGA_TU_PROJECT_ID_AQUI",
-  appId: "PEGA_TU_APP_ID_AQUI"
+  apiKey: "AIzaSyDN9WRP_1i-nrrzY40ki5Pbbeza_vM6-B8",
+  authDomain: "red-de-vida-86926.firebaseapp.com",
+  projectId: "red-de-vida-86926",
+  storageBucket: "red-de-vida-86926.firebasestorage.app",
+  messagingSenderId: "66724848837",
+  appId: "1:66724848837:web:d8a04b915d4182c82a7cac"
 };
 firebase.initializeApp(FIREBASE_CONFIG);
