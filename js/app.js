@@ -81,8 +81,9 @@
 
   // ---------- INICIO ----------
   Vistas.inicio = async () => {
-    const colabs = (await DB.all('colaboradores')).filter((c) => c.activo);
-    const eventos = (await DB.all('eventos')).sort((a, b) => b.fecha.localeCompare(a.fecha));
+    const [todosColabs, eventos] = await Promise.all([DB.all('colaboradores'), DB.all('eventos')]);
+    const colabs = todosColabs.filter((c) => c.activo);
+    eventos.sort((a, b) => b.fecha.localeCompare(a.fecha));
     const hoy = hoyISO();
     const proximos = eventos.filter((e) => e.fecha >= hoy).sort((a, b) => a.fecha.localeCompare(b.fecha));
     const prox = proximos[0];
@@ -119,10 +120,12 @@
 
   // ---------- EVENTOS ----------
   Vistas.eventos = async () => {
-    const eventos = (await DB.all('eventos')).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.horaEntrada.localeCompare(a.horaEntrada));
-    const items = await Promise.all(eventos.map(async (e) => {
-      const regs = await DB.byIndex('registros', 'eventoId', e.id);
-      const marcados = regs.length;
+    const [eventos, todosRegs] = await Promise.all([DB.all('eventos'), DB.all('registros')]);
+    eventos.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.horaEntrada.localeCompare(a.horaEntrada));
+    const conteo = {};
+    todosRegs.forEach((r) => { conteo[r.eventoId] = (conteo[r.eventoId] || 0) + 1; });
+    const items = eventos.map((e) => {
+      const marcados = conteo[e.id] || 0;
       return `<div class="item">
         <div class="avatar">📅</div>
         <div class="info">
@@ -134,7 +137,7 @@
           <button class="btn sm ghost" data-editar-evento="${e.id}">Editar</button>
         </div>
       </div>`;
-    }));
+    });
 
     return `
       <div class="flex-between">
@@ -152,11 +155,13 @@
     vistaActual = 'eventos';
     $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.vista === 'eventos'));
     const main = $('#vista');
-    const ev = await DB.get('eventos', eventoId);
+    const [ev, todosColabs, regs] = await Promise.all([
+      DB.get('eventos', eventoId),
+      DB.all('colaboradores'),
+      DB.byIndex('registros', 'eventoId', eventoId)
+    ]);
     if (!ev) { render('eventos'); return; }
-    const colabs = (await DB.all('colaboradores')).filter((c) => c.activo)
-      .sort((a, b) => a.nombre.localeCompare(b.nombre));
-    const regs = await DB.byIndex('registros', 'eventoId', eventoId);
+    const colabs = todosColabs.filter((c) => c.activo).sort((a, b) => a.nombre.localeCompare(b.nombre));
     const mapa = Object.fromEntries(regs.map((r) => [r.colaboradorId, r]));
 
     let presentes = 0, tardes = 0, ausentes = 0;
@@ -730,7 +735,13 @@
     $$('.tab').forEach((t) => (t.onclick = () => render(t.dataset.vista)));
 
     try {
-      await Cfg.load();
+      // Precarga todas las colecciones en paralelo al arrancar
+      await Promise.all([
+        Cfg.load(),
+        DB.all('colaboradores'),
+        DB.all('eventos'),
+        DB.all('registros')
+      ]);
       await render('inicio');
     } catch (err) {
       $('#vista').innerHTML = `

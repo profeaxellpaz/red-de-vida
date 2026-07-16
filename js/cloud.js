@@ -1,48 +1,51 @@
 // cloud.js — Capa de datos en la nube (Firebase Firestore).
-// Expone el MISMO objeto `DB` que usaba la versión anterior con Supabase,
-// para que app.js no cambie su forma de pedir/guardar datos.
+// Caché en memoria: la primera carga de cada colección va a Firebase;
+// las siguientes lecturas son instantáneas (filtros en memoria).
+// Al escribir o borrar se invalida el caché de esa colección.
 
 const db = firebase.firestore();
 
-const DB = (() => {
-  function docData(d) {
-    return d.exists ? d.data() : null;
-  }
-  function snapData(snap) {
-    return snap.docs.map((d) => d.data());
-  }
+const _cache = {};
+function _inv(store) { delete _cache[store]; }
+function _snap(snap) { return snap.docs.map((d) => d.data()); }
 
+const DB = (() => {
   async function all(store) {
-    return snapData(await db.collection(store).get());
+    if (!_cache[store]) _cache[store] = _snap(await db.collection(store).get());
+    return _cache[store];
   }
   async function get(store, id) {
-    return docData(await db.collection(store).doc(id).get());
+    return (await all(store)).find((o) => o.id === id) ?? null;
   }
   async function put(store, obj) {
     await db.collection(store).doc(obj.id).set(obj);
+    _inv(store);
     return obj.id;
   }
   async function del(store, id) {
     await db.collection(store).doc(id).delete();
+    _inv(store);
   }
   async function byIndex(store, index, value) {
-    let q = db.collection(store);
-    if (index === 'eventoId') q = q.where('eventoId', '==', value);
-    else if (index === 'colaboradorId') q = q.where('colaboradorId', '==', value);
-    else if (index === 'evento_colab') q = q.where('eventoId', '==', value[0]).where('colaboradorId', '==', value[1]);
-    else if (index === 'fecha') q = q.where('fecha', '==', value);
-    else if (index === 'activo') q = q.where('activo', '==', value);
-    return snapData(await q.get());
+    const data = await all(store);
+    if (index === 'eventoId')      return data.filter((r) => r.eventoId === value);
+    if (index === 'colaboradorId') return data.filter((r) => r.colaboradorId === value);
+    if (index === 'evento_colab')  return data.filter((r) => r.eventoId === value[0] && r.colaboradorId === value[1]);
+    if (index === 'fecha')         return data.filter((r) => r.fecha === value);
+    if (index === 'activo')        return data.filter((r) => r.activo === value);
+    return data;
   }
   async function byRange(store, index, lower, upper) {
-    return snapData(await db.collection(store).where(index, '>=', lower).where(index, '<=', upper).get());
+    return (await all(store)).filter((r) => r[index] >= lower && r[index] <= upper);
   }
   async function clear(store) {
     const snap = await db.collection(store).get();
-    if (snap.empty) return;
-    const batch = db.batch();
-    snap.docs.forEach((d) => batch.delete(d.ref));
-    await batch.commit();
+    if (!snap.empty) {
+      const batch = db.batch();
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    _inv(store);
   }
 
   async function getConfig() {
@@ -60,8 +63,7 @@ const DB = (() => {
       all('colaboradores'), all('eventos'), all('registros'), getConfig()
     ]);
     return {
-      app: 'Red de Vida', version: 'firebase',
-      exportado: new Date().toISOString(),
+      app: 'Red de Vida', version: 'firebase', exportado: new Date().toISOString(),
       colaboradores, eventos, registros,
       config: Object.entries(cfg).map(([clave, valor]) => ({ clave, valor }))
     };
