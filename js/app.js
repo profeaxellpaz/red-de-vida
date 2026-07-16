@@ -729,8 +729,18 @@
     tickReloj(); setInterval(tickReloj, 30000);
     $$('.tab').forEach((t) => (t.onclick = () => render(t.dataset.vista)));
 
-    await Cfg.load();
-    await render('inicio');
+    try {
+      await Cfg.load();
+      await render('inicio');
+    } catch (err) {
+      $('#vista').innerHTML = `
+        <div class="empty" style="padding:40px 20px">
+          <div class="big">⚠️</div>
+          <p><b>No se pudo conectar con el servidor.</b></p>
+          <p class="muted" style="font-size:.85rem">${err?.message || 'Error de red'}</p>
+          <button class="btn mt" onclick="location.reload()">🔄 Reintentar</button>
+        </div>`;
+    }
     initInstalacion();
     // Ya no usamos service worker (la app necesita internet y la caché causaba
     // versiones viejas atascadas). Si quedó uno registrado, se elimina solo

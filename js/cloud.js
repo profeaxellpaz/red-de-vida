@@ -21,7 +21,11 @@ function storageSeguro() {
 // lectura/escritura al rol "anon" (ver supabase/migrations/0002_sin_login.sql).
 const sb = window.supabase
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
-      auth: { persistSession: false }
+      auth: {
+        persistSession: false,
+        storage: storageSeguro(),
+        lock: (_name, _opts, fn) => fn() // evita cuelgues por Web Locks API en Edge/Firefox
+      }
     })
   : null;
 
