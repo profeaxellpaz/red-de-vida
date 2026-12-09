@@ -74,7 +74,7 @@ export async function recordatorios(env) {
     AND fecha_limite <= ?`).bind(dia(3)).all()).results;
   for (const p of personas) {
     const vencido = p.fecha_limite < dia(0);
-    pendientes.push({ vista: 'personas', clave: `seguimiento:${p.id}:${p.fecha_limite}:${vencido ? 'vencido' : 'pronto'}`, usuarios: [p.guia_id],
+    pendientes.push({ vista: 'personas', clave: `seguimiento:${p.id}:${p.fecha_limite}:${vencido ? 'vencido' : 'pronto'}`, usuarios: [p.guia_id, p.guia2_id],
       asunto: vencido ? `Seguimiento vencido: ${p.nombre}` : `Seguimiento por vencer: ${p.nombre}`,
       lineas: [`El reporte de seguimiento de ${p.nombre} ${vencido ? 'venció' : 'vence'} el ${p.fecha_limite}.`] });
   }

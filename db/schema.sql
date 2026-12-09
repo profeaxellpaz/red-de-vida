@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS asistencias (
 );
 CREATE TABLE IF NOT EXISTS personas (
   id TEXT PRIMARY KEY, nombre TEXT NOT NULL, telefono TEXT, direccion TEXT, actividad TEXT,
-  fecha_ingreso TEXT NOT NULL, guia_id TEXT REFERENCES usuarios(id), fecha_limite TEXT NOT NULL,
+  fecha_ingreso TEXT NOT NULL, guia_id TEXT REFERENCES usuarios(id), guia2_id TEXT REFERENCES usuarios(id), fecha_limite TEXT NOT NULL,
   estado TEXT NOT NULL DEFAULT 'seguimiento' CHECK (estado IN ('seguimiento','integrada','retirada'))
 );
 CREATE TABLE IF NOT EXISTS seguimientos (

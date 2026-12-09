@@ -53,11 +53,11 @@ async function exigirCasa(db, u, casaId) {
 }
 async function personasDe(db, u) {
   const filtro = VEN_TODO.includes(u.rol) ? ''
-    : u.rol === 'encargado' ? 'WHERE p.guia_id = ?1 OR p.guia_id IN (SELECT guia_id FROM casas WHERE encargado_id = ?1 UNION SELECT guia2_id FROM casas WHERE encargado_id = ?1)'
-    : 'WHERE p.guia_id = ?1';
-  const q = db.prepare(`SELECT p.*, g.nombre AS guia,
+    : u.rol === 'encargado' ? 'WHERE ?1 IN (p.guia_id, p.guia2_id) OR EXISTS (SELECT 1 FROM casas c WHERE c.encargado_id = ?1 AND (p.guia_id IN (c.guia_id, c.guia2_id) OR p.guia2_id IN (c.guia_id, c.guia2_id)))'
+    : 'WHERE p.guia_id = ?1 OR p.guia2_id = ?1';
+  const q = db.prepare(`SELECT p.*, g.nombre AS guia, g2.nombre AS guia2,
       (SELECT COUNT(*) FROM seguimientos s WHERE s.persona_id = p.id) AS notas
-    FROM personas p LEFT JOIN usuarios g ON g.id = p.guia_id ${filtro} ORDER BY p.fecha_limite`);
+    FROM personas p LEFT JOIN usuarios g ON g.id = p.guia_id LEFT JOIN usuarios g2 ON g2.id = p.guia2_id ${filtro} ORDER BY p.fecha_limite`);
   return (await (filtro ? q.bind(u.id) : q).all()).results;
 }
 async function exigirPersona(db, u, id) {
@@ -330,18 +330,33 @@ async function atender(request, env, avisar) {
     exigir(nombre && esFecha(b.fecha_ingreso) && esFecha(b.fecha_limite), 'Complete nombre y fechas.');
     const estado = ['seguimiento', 'integrada', 'retirada'].includes(b.estado) ? b.estado : 'seguimiento';
     const previa = id ? await exigirPersona(db, u, id) : null;
-    // Solo quien ve todo puede reasignar el guía
-    const guia = todo ? await usuarioActivo(db, b.guia_id) : previa ? previa.guia_id : u.id;
-    const datos = [nombre, texto(b.telefono, 30), texto(b.direccion), texto(b.actividad), b.fecha_ingreso, guia, b.fecha_limite, estado];
+    // Solo quien ve todo puede reasignar los guías. Un guía puede compartir una persona nueva con el otro guía de su casa.
+    let guia, guia2;
+    if (todo) {
+      guia = await usuarioActivo(db, b.guia_id);
+      guia2 = await usuarioActivo(db, b.guia2_id);
+    } else if (previa) {
+      guia = previa.guia_id;
+      guia2 = previa.guia2_id;
+    } else {
+      guia = u.id;
+      guia2 = b.guia2_id || null;
+      exigir(!guia2 || (await db.prepare('SELECT 1 FROM casas WHERE (guia_id = ?1 AND guia2_id = ?2) OR (guia_id = ?2 AND guia2_id = ?1)').bind(u.id, guia2).first()),
+        'Solo puede compartirla con el otro guía de su casa.', 403);
+    }
+    if (!guia) { guia = guia2; guia2 = null; }
+    exigir(!guia2 || guia2 !== guia, 'Elija dos guías distintos.');
+    const datos = [nombre, texto(b.telefono, 30), texto(b.direccion), texto(b.actividad), b.fecha_ingreso, guia, guia2, b.fecha_limite, estado];
     if (id) {
-      await db.prepare('UPDATE personas SET nombre=?,telefono=?,direccion=?,actividad=?,fecha_ingreso=?,guia_id=?,fecha_limite=?,estado=? WHERE id=?')
+      await db.prepare('UPDATE personas SET nombre=?,telefono=?,direccion=?,actividad=?,fecha_ingreso=?,guia_id=?,guia2_id=?,fecha_limite=?,estado=? WHERE id=?')
         .bind(...datos, id).run();
     } else {
-      await db.prepare('INSERT INTO personas (nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,fecha_limite,estado,id) VALUES (?,?,?,?,?,?,?,?,?)')
+      await db.prepare('INSERT INTO personas (nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,guia2_id,fecha_limite,estado,id) VALUES (?,?,?,?,?,?,?,?,?,?)')
         .bind(...datos, uid()).run();
     }
-    if (guia && guia !== previa?.guia_id && guia !== u.id) {
-      avisar({ usuarios: [guia], vista: 'personas', asunto: 'Se le asignó una persona nueva',
+    const nuevos = [guia, guia2].filter((g) => g && g !== u.id && g !== previa?.guia_id && g !== previa?.guia2_id);
+    if (nuevos.length) {
+      avisar({ usuarios: nuevos, vista: 'personas', asunto: 'Se le asignó una persona nueva',
         lineas: [`Se le asignó el seguimiento de ${nombre}.`, `Envíe su reporte antes del ${b.fecha_limite}.`] });
     }
     return json({ ok: true });

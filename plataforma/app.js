@@ -213,14 +213,13 @@
       const cifra = (n, t) => `<div class="tarjeta"><div class="cifra color">${n}</div><div class="suave">${t}</div></div>`;
       return [`${cabeza('Hola, <span class="color">' + esc(yo.nombre.split(' ')[0]) + '</span>')}
         <div class="rejilla">${cifra(activas.length, 'Casas de Comunión')}${cifra(recientes.length, 'Reportes en los últimos 7 días')}
-          ${cifra(personas.filter((p) => p.estado === 'seguimiento').length, 'Personas en seguimiento')}
-          ${cifra(colones(recientes.reduce((s, r) => s + r.ofrenda, 0)), 'Ofrenda de los últimos 7 días')}</div>
+          ${cifra(personas.filter((p) => p.estado === 'seguimiento').length, 'Personas en seguimiento')}</div>
         <h2 style="margin:28px 0 12px">Reportes pendientes</h2>
         <div class="filas">${pendientes.map((c) => `<div class="fila"><div><b>${esc(c.nombre)}</b><div class="suave">${esc(c.guia || 'Sin guía')}</div></div>
           <button class="boton chico lleno" data-reportar="${c.id}">Hacer reporte</button></div>`).join('') || vacio('No hay reportes pendientes.')}</div>
         <h2 style="margin:28px 0 12px">Seguimientos vencidos</h2>
         <div class="filas">${vencidas.map((p) => `<a class="fila" href="#personas" style="color:inherit;text-decoration:none"><div><b>${esc(p.nombre)}</b>
-          <div class="suave">${esc(p.guia || 'Sin guía')} · venció ${fecha(p.fecha_limite)}</div></div><span class="chip rojo">Vencido</span></a>`).join('') || vacio('Ningún seguimiento vencido.')}</div>`,
+          <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · venció ${fecha(p.fecha_limite)}</div></div><span class="chip rojo">Vencido</span></a>`).join('') || vacio('Ningún seguimiento vencido.')}</div>`,
       (c) => alClic(c, 'reportar', (id) => { casaElegida = id; fechaElegida = iso(); location.hash = 'reportes'; })];
     },
 
@@ -381,16 +380,29 @@
     },
 
     async personas() {
-      const [gente, equipo] = await Promise.all([api('personas'), api('equipo')]);
-      const editar = (p = {}) => ventana(p.id ? 'Editar persona' : 'Registrar persona nueva',
+      const [gente, equipo, casas] = await Promise.all([api('personas'), api('equipo'), api('casas')]);
+      // El otro guía de la casa donde sirve cada guía
+      const pareja = (id) => { const c = casas.find((x) => x.guia_id && x.guia2_id && [x.guia_id, x.guia2_id].includes(id));
+        if (!c) return null;
+        const otro = c.guia_id === id ? c.guia2_id : c.guia_id;
+        return { id: otro, nombre: equipo.find((u) => u.id === otro)?.nombre || 'El otro guía' }; };
+      const guias = (vacia) => [['', vacia], ...equipo.map((u) => [u.id, u.nombre])];
+      const editar = (p = {}) => {
+        const mia = pareja(yo.id);
+        const form = ventana(p.id ? 'Editar persona' : 'Registrar persona nueva',
         campo('nombre', 'Nombre completo', p.nombre, 'required') + campo('telefono', 'Teléfono', p.telefono, 'type="tel"')
         + campo('direccion', 'Dirección o barrio', p.direccion)
         + campo('actividad', '¿En qué actividad llegó?', p.actividad, 'placeholder="Ej: Feria Familiar"')
         + `<div class="dos"><div>${campo('fecha_ingreso', 'Fecha de ingreso', p.fecha_ingreso || iso(), 'type="date" required')}</div>
            <div>${campo('fecha_limite', 'Reporte de seguimiento antes del', p.fecha_limite || mas(iso(), 30), 'type="date" required')}</div></div>`
-        + (veTodo() ? lista('guia_id', 'Guía asignado', [['', 'Sin asignar'], ...equipo.map((u) => [u.id, u.nombre])], p.guia_id) : '')
+        + (veTodo() ? lista('guia_id', 'Guía asignado', guias('Sin asignar'), p.guia_id) + lista('guia2_id', 'Segundo guía (opcional)', guias('Ninguno'), p.guia2_id)
+          : !p.id && mia ? lista('guia2_id', 'Compartir con el otro guía de la casa', [[mia.id, mia.nombre], ['', 'Solo conmigo']], mia.id) : '')
         + lista('estado', 'Estado', [['seguimiento', 'En seguimiento'], ['integrada', 'Integrada'], ['retirada', 'No continúa']], p.estado),
-        (d) => api(p.id ? 'personas/' + p.id : 'personas', 'POST', d));
+          (d) => api(p.id ? 'personas/' + p.id : 'personas', 'POST', d));
+        // Al elegir un guía se propone el otro guía de su casa
+        const primero = $('[name=guia_id]', form);
+        if (primero) primero.onchange = () => { $('[name=guia2_id]', form).value = pareja(primero.value)?.id || ''; };
+      };
       const notas = async (p) => {
         const anteriores = await api(`personas/${p.id}/notas`);
         ventana('Seguimiento de ' + p.nombre,
@@ -404,7 +416,7 @@
         : p.fecha_limite < iso() ? '<span class="chip rojo">Vencido</span>' : '<span class="chip oro">En seguimiento</span>';
       return [`${cabeza('Personas nuevas', '<button class="boton lleno" data-nueva="1">Registrar persona</button>')}
         <div class="filas">${gente.map((p) => `<div class="fila"><div><b>${esc(p.nombre)}</b> ${chip(p)}
-          <div class="suave">${esc(p.guia || 'Sin guía')} · límite ${fecha(p.fecha_limite)} · ${p.notas} notas</div></div>
+          <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · límite ${fecha(p.fecha_limite)} · ${p.notas} notas</div></div>
           <button class="boton chico" data-notas="${p.id}">Seguimiento</button>
           <button class="boton chico" data-editar="${p.id}">Editar</button></div>`).join('') || vacio('No hay personas registradas.')}</div>`,
       (el) => {
