@@ -1,0 +1,40 @@
+CREATE TABLE IF NOT EXISTS usuarios (
+  id TEXT PRIMARY KEY, nombre TEXT NOT NULL, correo TEXT NOT NULL UNIQUE,
+  rol TEXT NOT NULL CHECK (rol IN ('admin','pastor','encargado','gestor','guia')),
+  clave_hash TEXT NOT NULL, sal TEXT NOT NULL, activo INTEGER NOT NULL DEFAULT 1,
+  debe_cambiar INTEGER NOT NULL DEFAULT 0, intentos INTEGER NOT NULL DEFAULT 0, bloqueado_hasta INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS sesiones (
+  token_hash TEXT PRIMARY KEY, usuario_id TEXT NOT NULL REFERENCES usuarios(id), expira INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS casas (
+  id TEXT PRIMARY KEY, nombre TEXT NOT NULL, sede TEXT, guia_id TEXT REFERENCES usuarios(id),
+  guia2_id TEXT REFERENCES usuarios(id), encargado_id TEXT REFERENCES usuarios(id), dia TEXT, hora TEXT, direccion TEXT, activa INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS integrantes (
+  id TEXT PRIMARY KEY, casa_id TEXT NOT NULL REFERENCES casas(id), nombre TEXT NOT NULL,
+  telefono TEXT, activo INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS reportes (
+  id TEXT PRIMARY KEY, casa_id TEXT NOT NULL REFERENCES casas(id), fecha TEXT NOT NULL,
+  ofrenda INTEGER NOT NULL DEFAULT 0, visitas INTEGER NOT NULL DEFAULT 0, tema TEXT, observaciones TEXT,
+  creado_por TEXT REFERENCES usuarios(id), UNIQUE (casa_id, fecha)
+);
+CREATE TABLE IF NOT EXISTS asistencias (
+  reporte_id TEXT NOT NULL REFERENCES reportes(id), integrante_id TEXT NOT NULL REFERENCES integrantes(id),
+  estado TEXT NOT NULL CHECK (estado IN ('presente','ausente','justificado')), motivo TEXT,
+  PRIMARY KEY (reporte_id, integrante_id)
+);
+CREATE TABLE IF NOT EXISTS personas (
+  id TEXT PRIMARY KEY, nombre TEXT NOT NULL, telefono TEXT, direccion TEXT, actividad TEXT,
+  fecha_ingreso TEXT NOT NULL, guia_id TEXT REFERENCES usuarios(id), fecha_limite TEXT NOT NULL,
+  estado TEXT NOT NULL DEFAULT 'seguimiento' CHECK (estado IN ('seguimiento','integrada','retirada'))
+);
+CREATE TABLE IF NOT EXISTS seguimientos (
+  id TEXT PRIMARY KEY, persona_id TEXT NOT NULL REFERENCES personas(id), fecha TEXT NOT NULL,
+  nota TEXT NOT NULL, usuario_id TEXT REFERENCES usuarios(id)
+);
+CREATE TABLE IF NOT EXISTS actividades (
+  id TEXT PRIMARY KEY, casa_id TEXT REFERENCES casas(id), tipo TEXT NOT NULL, titulo TEXT NOT NULL,
+  fecha TEXT NOT NULL, hora TEXT, lugar TEXT
+);

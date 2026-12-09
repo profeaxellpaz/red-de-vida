@@ -1,0 +1,357 @@
+// Red de Vida — interfaz. Los permisos se validan en el servidor; aquí solo se muestra lo que corresponde.
+(() => {
+  'use strict';
+  const $ = (s, c = document) => c.querySelector(s);
+  const $$ = (s, c = document) => [...c.querySelectorAll(s)];
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const iso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const desdeIso = (s) => new Date(s + 'T00:00:00');
+  const mas = (s, dias) => { const d = desdeIso(s); d.setDate(d.getDate() + dias); return iso(d); };
+  const fecha = (s) => desdeIso(s).toLocaleDateString('es-CR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const colones = (n) => '₡' + Number(n || 0).toLocaleString('es-CR');
+  const ROLES = { admin: 'Administrador', pastor: 'Pastor', encargado: 'Encargado', gestor: 'Gestor / Secretario', guia: 'Guía / Líder' };
+  const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+  const TIPOS = { casa: 'Casa de Comunión', pesca: 'Pesca', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
+  let yo = null;
+  const veTodo = () => ['admin', 'pastor', 'gestor'].includes(yo.rol);
+
+  async function api(ruta, metodo = 'GET', datos) {
+    const r = await fetch('/api/' + ruta, {
+      method: metodo, credentials: 'same-origin',
+      headers: metodo === 'GET' ? {} : { 'content-type': 'application/json', 'x-app': '1' },
+      body: datos ? JSON.stringify(datos) : undefined
+    });
+    const j = await r.json().catch(() => ({ error: 'El servidor no respondió.' }));
+    if (r.status === 401 && yo) { yo = null; pantallaAcceso(); }
+    if (!r.ok) throw new Error(j.error || 'Error');
+    return j;
+  }
+
+  function aviso(m) {
+    const a = $('#aviso'); a.textContent = m; a.hidden = false;
+    clearTimeout(aviso.t); aviso.t = setTimeout(() => (a.hidden = true), 3200);
+  }
+  const intentar = (f) => async (...x) => { try { await f(...x); } catch (e) { aviso(e.message); } };
+
+  const cerrar = () => { $('#modal').hidden = true; $('#modal').innerHTML = ''; };
+  function ventana(titulo, cuerpo, alGuardar) {
+    const m = $('#modal');
+    m.innerHTML = `<div role="dialog" aria-modal="true" aria-label="${esc(titulo)}"><h2>${esc(titulo)}</h2><form>${cuerpo}
+      <div class="acciones"><button type="button" class="boton" data-cerrar>Cerrar</button>
+      ${alGuardar ? '<button class="boton lleno">Guardar</button>' : ''}</div></form></div>`;
+    m.hidden = false;
+    $('[data-cerrar]', m).onclick = cerrar;
+    const form = $('form', m);
+    form.onsubmit = intentar(async (e) => {
+      e.preventDefault();
+      if (!alGuardar) return;
+      const boton = $('.lleno', form); boton.disabled = true;
+      try {
+        await alGuardar(Object.fromEntries(new FormData(form)));
+        cerrar(); aviso('Guardado'); await pintar();
+      } finally { boton.disabled = false; }
+    });
+    return form;
+  }
+  const campo = (nombre, etiqueta, valor = '', extra = '') =>
+    `<label for="c_${nombre}">${etiqueta}</label><input id="c_${nombre}" name="${nombre}" value="${esc(valor)}" ${extra}>`;
+  const lista = (nombre, etiqueta, opciones, actual = '') =>
+    `<label for="c_${nombre}">${etiqueta}</label><select id="c_${nombre}" name="${nombre}">${opciones.map(([v, t]) =>
+      `<option value="${esc(v)}" ${String(v) === String(actual ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  const area = (nombre, etiqueta, valor = '') =>
+    `<label for="c_${nombre}">${etiqueta}</label><textarea id="c_${nombre}" name="${nombre}" rows="3">${esc(valor)}</textarea>`;
+  const vacio = (m) => `<div class="vacio">${esc(m)}</div>`;
+  const cabeza = (titulo, extra = '') => `<div class="cabeza"><h1>${titulo}</h1><div class="herramientas">${extra}</div></div>`;
+
+  // ---------- Acceso ----------
+  function formularioAcceso(titulo, nota, cuerpo, boton, enviar) {
+    $('#app').innerHTML = `<div class="acceso"><form><img src="/logo-icc.svg" alt="Casa de Comunión">
+      <h2>${titulo}</h2><p class="suave">${nota}</p>${cuerpo}<button class="boton lleno">${boton}</button>
+      <p class="error" role="alert"></p></form></div>`;
+    const form = $('#app form');
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const b = $('.lleno', form); b.disabled = true; $('.error', form).textContent = '';
+      try { await enviar(Object.fromEntries(new FormData(form))); }
+      catch (err) { $('.error', form).textContent = err.message; b.disabled = false; }
+    };
+  }
+  const entrarCon = async (ruta, datos) => { yo = (await api(ruta, 'POST', datos)).usuario; await arrancar(); };
+  function pantallaAcceso() {
+    cerrar();
+    formularioAcceso('Red de Vida', 'Ingrese con su cuenta',
+      campo('correo', 'Correo', '', 'type="email" required autocomplete="username"')
+      + campo('clave', 'Contraseña', '', 'type="password" required autocomplete="current-password"'),
+      'Entrar', (d) => entrarCon('entrar', d));
+  }
+  const pantallaInicial = () => formularioAcceso('Primera configuración', 'Cree la cuenta del administrador principal.',
+    campo('codigo', 'Código de instalación', '', 'type="password" required')
+    + campo('nombre', 'Nombre completo', '', 'required') + campo('correo', 'Correo', '', 'type="email" required')
+    + campo('clave', 'Contraseña (mínimo 8 caracteres)', '', 'type="password" required minlength="8" autocomplete="new-password"'),
+    'Crear cuenta', (d) => entrarCon('inicializar', d));
+  const pantallaCambio = () => formularioAcceso('Cambie su contraseña', 'Está usando una contraseña temporal.',
+    campo('actual', 'Contraseña actual', '', 'type="password" required autocomplete="current-password"')
+    + campo('nueva', 'Contraseña nueva', '', 'type="password" required minlength="8" autocomplete="new-password"'),
+    'Guardar', (d) => entrarCon('clave', d));
+
+  // ---------- Vistas ----------
+  const VISTAS = {
+    inicio: ['🏠', 'Inicio'], casas: ['🏘️', 'Casas'], reportes: ['📝', 'Reportes'],
+    personas: ['🌱', 'Nuevas'], cronograma: ['🗓️', 'Cronograma'], usuarios: ['👥', 'Usuarios']
+  };
+  const vistaActual = () => { const v = location.hash.slice(1); return VISTAS[v] && (v !== 'usuarios' || yo.rol === 'admin') ? v : 'inicio'; };
+
+  async function arrancar() {
+    if (yo.debeCambiar) return pantallaCambio();
+    $('#app').innerHTML = `<div class="marco"><aside class="lateral">
+      <div class="marca"><img src="/logo-icc.svg" alt="">Red de Vida</div>
+      <nav aria-label="Secciones">${Object.entries(VISTAS).filter(([k]) => k !== 'usuarios' || yo.rol === 'admin')
+        .map(([k, [i, t]]) => `<a href="#${k}"><span aria-hidden="true">${i}</span>${t}</a>`).join('')}</nav>
+      <div class="cuenta"><span>${esc(yo.nombre)}<br><span class="suave">${ROLES[yo.rol]}</span><br></span>
+        <button class="boton chico" id="miClave">Contraseña</button><button class="boton chico" id="salir">Salir</button></div>
+      </aside><main id="vista"></main></div>`;
+    $('#salir').onclick = intentar(async () => { await api('salir', 'POST', {}); yo = null; pantallaAcceso(); });
+    $('#miClave').onclick = () => ventana('Cambiar contraseña',
+      campo('actual', 'Contraseña actual', '', 'type="password" required autocomplete="current-password"')
+      + campo('nueva', 'Contraseña nueva', '', 'type="password" required minlength="8" autocomplete="new-password"'),
+      (d) => api('clave', 'POST', d));
+    await pintar();
+  }
+
+  let turno = 0;
+  async function pintar() {
+    if (!yo || !$('#vista')) return;
+    const v = vistaActual(), mio = ++turno;
+    $$('.lateral nav a').forEach((a) => a.classList.toggle('activo', a.hash === '#' + v));
+    try {
+      const [html, enlazar] = await PINTORES[v]();
+      if (mio !== turno || !$('#vista')) return;
+      $('#vista').innerHTML = html;
+      enlazar?.($('#vista'));
+    } catch (e) { if ($('#vista')) $('#vista').innerHTML = vacio(e.message); }
+  }
+
+  const alClic = (c, attr, f) => $$(`[data-${attr}]`, c).forEach((b) => (b.onclick = intentar(() => f(b.getAttribute('data-' + attr)))));
+  let casaElegida = '', fechaElegida = iso(), cuatri = null;
+
+  const PINTORES = {
+    async inicio() {
+      const [casas, personas, reportes] = await Promise.all([api('casas'), api('personas'), api('reportes')]);
+      const semana = mas(iso(), -6);
+      const recientes = reportes.filter((r) => r.fecha >= semana);
+      const activas = casas.filter((c) => c.activa);
+      const pendientes = activas.filter((c) => !recientes.some((r) => r.casa_id === c.id));
+      const vencidas = personas.filter((p) => p.estado === 'seguimiento' && p.fecha_limite < iso());
+      const cifra = (n, t) => `<div class="tarjeta"><div class="cifra color">${n}</div><div class="suave">${t}</div></div>`;
+      return [`${cabeza('Hola, <span class="color">' + esc(yo.nombre.split(' ')[0]) + '</span>')}
+        <div class="rejilla">${cifra(activas.length, 'Casas de Comunión')}${cifra(recientes.length, 'Reportes en los últimos 7 días')}
+          ${cifra(personas.filter((p) => p.estado === 'seguimiento').length, 'Personas en seguimiento')}
+          ${cifra(colones(recientes.reduce((s, r) => s + r.ofrenda, 0)), 'Ofrenda de los últimos 7 días')}</div>
+        <h2 style="margin:28px 0 12px">Reportes pendientes</h2>
+        <div class="filas">${pendientes.map((c) => `<div class="fila"><div><b>${esc(c.nombre)}</b><div class="suave">${esc(c.guia || 'Sin guía')}</div></div>
+          <button class="boton chico lleno" data-reportar="${c.id}">Hacer reporte</button></div>`).join('') || vacio('No hay reportes pendientes.')}</div>
+        <h2 style="margin:28px 0 12px">Seguimientos vencidos</h2>
+        <div class="filas">${vencidas.map((p) => `<a class="fila" href="#personas" style="color:inherit;text-decoration:none"><div><b>${esc(p.nombre)}</b>
+          <div class="suave">${esc(p.guia || 'Sin guía')} · venció ${fecha(p.fecha_limite)}</div></div><span class="chip rojo">Vencido</span></a>`).join('') || vacio('Ningún seguimiento vencido.')}</div>`,
+      (c) => alClic(c, 'reportar', (id) => { casaElegida = id; fechaElegida = iso(); location.hash = 'reportes'; })];
+    },
+
+    async casas() {
+      const [casas, equipo] = await Promise.all([api('casas'), api('equipo')]);
+      const personas = (vacia) => [['', vacia], ...equipo.map((u) => [u.id, `${u.nombre} (${ROLES[u.rol]})`])];
+      const editar = (c = {}) => ventana(c.id ? 'Editar casa' : 'Nueva Casa de Comunión',
+        campo('nombre', 'Nombre', c.nombre, 'required')
+        + lista('sede', 'Sede', [['San Isidro', 'San Isidro'], ['San Martín', 'San Martín']], c.sede)
+        + lista('guia_id', 'Guía', personas('Sin asignar'), c.guia_id)
+        + lista('guia2_id', 'Segundo guía (opcional)', personas('Ninguno'), c.guia2_id)
+        + lista('encargado_id', 'Encargado', personas('Sin asignar'), c.encargado_id)
+        + `<div class="dos"><div>${lista('dia', 'Día', DIAS.map((d) => [d, d]), c.dia)}</div>
+           <div>${campo('hora', 'Hora', c.hora, 'type="time"')}</div></div>`
+        + campo('direccion', 'Dirección', c.direccion)
+        + lista('activa', 'Estado', [['1', 'Activa'], ['0', 'Inactiva']], c.activa === 0 ? '0' : '1'),
+        (d) => api(c.id ? 'casas/' + c.id : 'casas', 'POST', { ...d, activa: d.activa === '1' }));
+      const integrantes = async (casa) => {
+        const gente = await api(`casas/${casa.id}/integrantes`);
+        const form = ventana('Integrantes de ' + casa.nombre,
+          `<div class="filas" style="margin-top:14px">${gente.map((i) => `<div class="fila"><div>${esc(i.nombre)}<div class="suave">${esc(i.telefono)}</div></div>
+            <button type="button" class="boton chico" data-quitar="${i.id}">Quitar</button></div>`).join('') || vacio('Sin integrantes todavía.')}</div>`
+          + campo('nombre', 'Agregar integrante', '', 'required placeholder="Nombre completo"') + campo('telefono', 'Teléfono', '', 'type="tel"'),
+          (d) => api(`casas/${casa.id}/integrantes`, 'POST', d));
+        alClic(form, 'quitar', async (id) => {
+          if (!confirm('¿Quitar a esta persona de la casa?')) return;
+          await api('integrantes/' + id, 'DELETE'); await integrantes(casa); await pintar();
+        });
+      };
+      return [`${cabeza('Casas de Comunión', veTodo() ? '<button class="boton lleno" data-nueva="1">Nueva casa</button>' : '')}
+        <div class="rejilla">${casas.map((c) => `<article class="tarjeta"><h2>${esc(c.nombre)}</h2>
+          <p class="suave">${esc(c.sede)} · ${esc(c.dia)} ${esc(c.hora)}</p><p class="suave">Guía: ${esc(c.guia || 'sin asignar')}</p>
+          <p style="margin:10px 0"><span class="chip">${c.total} integrantes</span> ${c.activa ? '' : '<span class="chip rojo">Inactiva</span>'}</p>
+          <button class="boton chico" data-gente="${c.id}">Integrantes</button>
+          ${veTodo() ? `<button class="boton chico" data-editar="${c.id}">Editar</button>` : ''}</article>`).join('')}</div>
+        ${casas.length ? '' : vacio(veTodo() ? 'Todavía no hay casas. Cree la primera.' : 'Aún no tiene una casa asignada.')}`,
+      (el) => {
+        alClic(el, 'nueva', () => editar());
+        alClic(el, 'editar', (id) => editar(casas.find((c) => c.id === id)));
+        alClic(el, 'gente', (id) => integrantes(casas.find((c) => c.id === id)));
+      }];
+    },
+
+    async reportes() {
+      const [casas, historial] = await Promise.all([api('casas'), api('reportes')]);
+      if (!casas.length) return [cabeza('Reporte semanal') + vacio('Necesita una Casa de Comunión asignada para hacer reportes.')];
+      if (!casas.some((c) => c.id === casaElegida)) casaElegida = casas[0].id;
+      const [gente, { reporte, asistencias }] = await Promise.all([
+        api(`casas/${casaElegida}/integrantes`), api(`reportes?casa=${casaElegida}&fecha=${fechaElegida}`)]);
+      const marcas = Object.fromEntries(asistencias.map((a) => [a.integrante_id, a]));
+      const r = reporte || {};
+      return [`${cabeza('Reporte de Casa de Comunión')}
+        <form class="tarjeta" id="rep">
+          <div class="dos"><div>${lista('casa_id', 'Casa', casas.map((c) => [c.id, c.nombre]), casaElegida)}</div>
+          <div>${campo('fecha', 'Fecha de la reunión', fechaElegida, 'type="date" required')}</div></div>
+          ${reporte ? `<p style="margin-top:14px"><span class="chip oro">Ya enviado por ${esc(reporte.autor)}. Al guardar se actualiza el mismo reporte.</span></p>` : ''}
+          <h2 style="margin:22px 0 10px">Asistencia</h2>
+          <div class="filas">${gente.map((i) => `<div class="fila" data-persona="${i.id}"><div><b>${esc(i.nombre)}</b></div>
+            <div class="estados">${[['presente', 'Presente'], ['ausente', 'Ausente'], ['justificado', 'Justificado']].map(([e, t]) =>
+              `<button type="button" data-e="${e}" aria-pressed="${marcas[i.id]?.estado === e}">${t}</button>`).join('')}</div>
+            <input data-motivo placeholder="Motivo de la ausencia" aria-label="Motivo" value="${esc(marcas[i.id]?.motivo)}"
+              ${['ausente', 'justificado'].includes(marcas[i.id]?.estado) ? '' : 'hidden'}></div>`).join('')
+            || vacio('Agregue integrantes en la sección Casas.')}</div>
+          <div class="dos"><div>${campo('ofrenda', 'Ofrenda (Corbán) en colones', r.ofrenda ?? '', 'type="number" min="0" step="1" inputmode="numeric"')}</div>
+          <div>${campo('visitas', 'Cantidad de visitas', r.visitas ?? '', 'type="number" min="0" step="1" inputmode="numeric"')}</div></div>
+          ${campo('tema', 'Tema compartido', r.tema)}${area('observaciones', 'Observaciones', r.observaciones)}
+          <div class="acciones"><button class="boton lleno">${reporte ? 'Actualizar reporte' : 'Enviar reporte'}</button></div>
+        </form>
+        <h2 style="margin:28px 0 12px">Reportes anteriores</h2>
+        <div class="filas">${historial.map((h) => `<div class="fila"><div><b>${esc(h.casa)}</b><div class="suave">${fecha(h.fecha)}</div></div>
+          <span class="chip verde">${h.presentes || 0} presentes</span><span class="chip rojo">${h.ausentes || 0} ausentes</span>
+          <span class="chip oro">${h.justificados || 0} justificados</span><span class="chip">${h.visitas} visitas</span><b>${colones(h.ofrenda)}</b>
+          <button class="boton chico" data-abrir="${h.casa_id}|${h.fecha}">Abrir</button></div>`).join('') || vacio('Todavía no hay reportes.')}</div>`,
+      (el) => {
+        const form = $('#rep', el);
+        $('[name=casa_id]', form).onchange = (e) => { casaElegida = e.target.value; pintar(); };
+        $('[name=fecha]', form).onchange = (e) => { if (e.target.value) { fechaElegida = e.target.value; pintar(); } };
+        $$('[data-persona]', form).forEach((f) => $$('button[data-e]', f).forEach((b) => (b.onclick = () => {
+          $$('button[data-e]', f).forEach((x) => x.setAttribute('aria-pressed', x === b));
+          $('[data-motivo]', f).hidden = b.dataset.e === 'presente';
+        })));
+        alClic(el, 'abrir', (v) => { [casaElegida, fechaElegida] = v.split('|'); scrollTo(0, 0); return pintar(); });
+        form.onsubmit = intentar(async (e) => {
+          e.preventDefault();
+          const marcados = $$('[data-persona]', form).map((f) => ({
+            integrante_id: f.dataset.persona, estado: $('[aria-pressed=true]', f)?.dataset.e, motivo: $('[data-motivo]', f).value
+          }));
+          if (marcados.some((m) => !m.estado)) throw new Error('Falta marcar la asistencia de alguien.');
+          await api('reportes', 'POST', { ...Object.fromEntries(new FormData(form)), asistencias: marcados });
+          aviso('Reporte guardado'); await pintar();
+        });
+      }];
+    },
+
+    async personas() {
+      const [gente, equipo] = await Promise.all([api('personas'), api('equipo')]);
+      const editar = (p = {}) => ventana(p.id ? 'Editar persona' : 'Registrar persona nueva',
+        campo('nombre', 'Nombre completo', p.nombre, 'required') + campo('telefono', 'Teléfono', p.telefono, 'type="tel"')
+        + campo('direccion', 'Dirección o barrio', p.direccion)
+        + campo('actividad', '¿En qué actividad llegó?', p.actividad, 'placeholder="Ej: Feria Familiar"')
+        + `<div class="dos"><div>${campo('fecha_ingreso', 'Fecha de ingreso', p.fecha_ingreso || iso(), 'type="date" required')}</div>
+           <div>${campo('fecha_limite', 'Reporte de seguimiento antes del', p.fecha_limite || mas(iso(), 30), 'type="date" required')}</div></div>`
+        + (veTodo() ? lista('guia_id', 'Guía asignado', [['', 'Sin asignar'], ...equipo.map((u) => [u.id, u.nombre])], p.guia_id) : '')
+        + lista('estado', 'Estado', [['seguimiento', 'En seguimiento'], ['integrada', 'Integrada'], ['retirada', 'No continúa']], p.estado),
+        (d) => api(p.id ? 'personas/' + p.id : 'personas', 'POST', d));
+      const notas = async (p) => {
+        const anteriores = await api(`personas/${p.id}/notas`);
+        ventana('Seguimiento de ' + p.nombre,
+          `<div class="filas" style="margin-top:14px">${anteriores.map((n) => `<div class="fila"><div>${esc(n.nota)}
+            <div class="suave">${fecha(n.fecha)} · ${esc(n.autor)}</div></div></div>`).join('') || vacio('Sin notas todavía.')}</div>`
+          + campo('fecha', 'Fecha', iso(), 'type="date" required') + area('nota', 'Nueva nota'),
+          (d) => api(`personas/${p.id}/notas`, 'POST', d));
+      };
+      const chip = (p) => p.estado === 'integrada' ? '<span class="chip verde">Integrada</span>'
+        : p.estado === 'retirada' ? '<span class="chip">No continúa</span>'
+        : p.fecha_limite < iso() ? '<span class="chip rojo">Vencido</span>' : '<span class="chip oro">En seguimiento</span>';
+      return [`${cabeza('Personas nuevas', '<button class="boton lleno" data-nueva="1">Registrar persona</button>')}
+        <div class="filas">${gente.map((p) => `<div class="fila"><div><b>${esc(p.nombre)}</b> ${chip(p)}
+          <div class="suave">${esc(p.guia || 'Sin guía')} · límite ${fecha(p.fecha_limite)} · ${p.notas} notas</div></div>
+          <button class="boton chico" data-notas="${p.id}">Seguimiento</button>
+          <button class="boton chico" data-editar="${p.id}">Editar</button></div>`).join('') || vacio('No hay personas registradas.')}</div>`,
+      (el) => {
+        alClic(el, 'nueva', () => editar());
+        alClic(el, 'editar', (id) => editar(gente.find((p) => p.id === id)));
+        alClic(el, 'notas', (id) => notas(gente.find((p) => p.id === id)));
+      }];
+    },
+
+    async cronograma() {
+      cuatri = cuatri || { anio: new Date().getFullYear(), n: Math.floor(new Date().getMonth() / 4) };
+      const { anio, n } = cuatri;
+      const desde = iso(new Date(anio, n * 4, 1)), hasta = iso(new Date(anio, n * 4 + 4, 0));
+      const [actividades, casas] = await Promise.all([api(`actividades?desde=${desde}&hasta=${hasta}`), api('casas')]);
+      const nueva = () => {
+        const destinos = [...(veTodo() ? [['', 'Toda la Red de Vida']] : []), ...casas.map((c) => [c.id, c.nombre])];
+        if (!destinos.length) throw new Error('Necesita una casa asignada.');
+        ventana('Nueva actividad',
+          lista('casa_id', '¿Para quién?', destinos) + lista('tipo', 'Tipo', Object.entries(TIPOS))
+          + campo('titulo', 'Título', '', 'required')
+          + `<div class="dos"><div>${campo('fecha', 'Fecha', iso() < desde ? desde : iso() > hasta ? desde : iso(), 'type="date" required')}</div>
+             <div>${campo('hora', 'Hora', '', 'type="time"')}</div></div>` + campo('lugar', 'Lugar')
+          + '<label><input type="checkbox" name="semanal">Repetir cada semana hasta que termine el cuatrimestre</label>',
+          (d) => {
+            const fechas = [d.fecha];
+            const d0 = desdeIso(d.fecha);
+            const fin = iso(new Date(d0.getFullYear(), Math.floor(d0.getMonth() / 4) * 4 + 4, 0));
+            if (d.semanal) for (let f = mas(d.fecha, 7); f <= fin; f = mas(f, 7)) fechas.push(f);
+            return api('actividades', 'POST', { ...d, fechas });
+          });
+      };
+      const nombres = ['Enero – Abril', 'Mayo – Agosto', 'Septiembre – Diciembre'];
+      const meses = [...new Set(actividades.map((a) => a.fecha.slice(0, 7)))];
+      return [`${cabeza('Cronograma', `<button class="boton" data-mover="-1" aria-label="Cuatrimestre anterior">‹</button>
+          <span class="chip">${nombres[n]} ${anio}</span><button class="boton" data-mover="1" aria-label="Cuatrimestre siguiente">›</button>
+          <button class="boton lleno" data-nueva="1">Agregar actividad</button>`)}
+        ${meses.map((m) => `<h2 style="margin:22px 0 10px;text-transform:capitalize">${desdeIso(m + '-01').toLocaleDateString('es-CR', { month: 'long' })}</h2>
+          <div class="filas">${actividades.filter((a) => a.fecha.startsWith(m)).map((a) => `<div class="fila"><div><b>${esc(a.titulo)}</b>
+            <div class="suave">${fecha(a.fecha)} ${esc(a.hora)} ${a.lugar ? '· ' + esc(a.lugar) : ''}</div></div>
+            <span class="chip oro">${esc(TIPOS[a.tipo] || a.tipo)}</span><span class="chip">${esc(a.casa || 'General')}</span>
+            ${a.editable ? `<button class="boton chico" data-borrar="${a.id}">Eliminar</button>` : ''}</div>`).join('')}</div>`).join('')
+          || vacio('No hay actividades en este cuatrimestre.')}`,
+      (el) => {
+        alClic(el, 'nueva', nueva);
+        alClic(el, 'mover', (paso) => {
+          const t = cuatri.anio * 3 + cuatri.n + Number(paso);
+          cuatri = { anio: Math.floor(t / 3), n: t % 3 };
+          return pintar();
+        });
+        alClic(el, 'borrar', async (id) => {
+          if (!confirm('¿Eliminar esta actividad?')) return;
+          await api('actividades/' + id, 'DELETE'); await pintar();
+        });
+      }];
+    },
+
+    async usuarios() {
+      const usuarios = await api('usuarios');
+      const editar = (u = {}) => ventana(u.id ? 'Editar usuario' : 'Nuevo usuario',
+        campo('nombre', 'Nombre completo', u.nombre, 'required') + campo('correo', 'Correo', u.correo, 'type="email" required')
+        + lista('rol', 'Rol', Object.entries(ROLES), u.rol || 'guia')
+        + campo('clave', u.id ? 'Nueva contraseña temporal (solo si desea cambiarla)' : 'Contraseña temporal', '',
+          `type="password" minlength="8" autocomplete="new-password" ${u.id ? '' : 'required'}`)
+        + (u.id ? lista('activo', 'Acceso', [['1', 'Activo'], ['0', 'Bloqueado']], String(u.activo)) : ''),
+        (d) => api(u.id ? 'usuarios/' + u.id : 'usuarios', 'POST', { ...d, activo: d.activo !== '0' }));
+      return [`${cabeza('Usuarios', '<button class="boton lleno" data-nuevo="1">Nuevo usuario</button>')}
+        <div class="filas">${usuarios.map((u) => `<div class="fila"><div><b>${esc(u.nombre)}</b><div class="suave">${esc(u.correo)}</div></div>
+          <span class="chip oro">${ROLES[u.rol]}</span>${u.activo ? '' : '<span class="chip rojo">Bloqueado</span>'}
+          <button class="boton chico" data-editar="${u.id}">Editar</button></div>`).join('')}</div>`,
+      (el) => {
+        alClic(el, 'nuevo', () => editar());
+        alClic(el, 'editar', (id) => editar(usuarios.find((u) => u.id === id)));
+      }];
+    }
+  };
+
+  addEventListener('hashchange', () => { cerrar(); pintar(); });
+  (async () => {
+    try { yo = (await api('yo')).usuario; return await arrancar(); } catch (e) { yo = null; }
+    try { (await api('estado')).sinUsuarios ? pantallaInicial() : pantallaAcceso(); }
+    catch (e) { $('#app').innerHTML = `<div class="acceso">${vacio(e.message)}</div>`; }
+  })();
+})();

@@ -1,0 +1,319 @@
+// API de Red de Vida (Cloudflare Pages Functions + D1). Todos los permisos se deciden aquí.
+const ROLES = ['admin', 'pastor', 'encargado', 'gestor', 'guia'];
+const VEN_TODO = ['admin', 'pastor', 'gestor'];
+const SESION_DIAS = 7;
+
+class Fallo extends Error { constructor(estado, mensaje) { super(mensaje); this.estado = estado; } }
+const exigir = (condicion, mensaje, estado = 400) => { if (!condicion) throw new Fallo(estado, mensaje); };
+const texto = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+const esFecha = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+const uid = () => crypto.randomUUID();
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+
+async function derivar(clave, sal) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveBits']);
+  return hex(await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(sal), iterations: 100000 }, base, 256));
+}
+async function nuevaClave(clave) {
+  exigir(typeof clave === 'string' && clave.length >= 8 && clave.length <= 100, 'La contraseña debe tener al menos 8 caracteres.');
+  const sal = uid();
+  return { sal, hash: await derivar(clave, sal) };
+}
+
+const cookie = (token, segundos) => `sesion=${token}; Path=/api; HttpOnly; Secure; SameSite=Strict; Max-Age=${segundos}`;
+const json = (datos, estado = 200, extra = {}) => new Response(JSON.stringify(datos), {
+  status: estado, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...extra }
+});
+const publico = (u) => ({ id: u.id, nombre: u.nombre, correo: u.correo, rol: u.rol, debeCambiar: !!u.debe_cambiar });
+
+async function abrirSesion(db, usuario) {
+  const token = uid() + uid();
+  await db.prepare('INSERT INTO sesiones VALUES (?,?,?)')
+    .bind(await sha(token), usuario.id, Date.now() + SESION_DIAS * 864e5).run();
+  return json({ usuario: publico(usuario) }, 200, { 'set-cookie': cookie(token, SESION_DIAS * 86400) });
+}
+
+// ---------- Alcance según el rol ----------
+async function casasDe(db, u) {
+  const filtro = VEN_TODO.includes(u.rol) ? '' : u.rol === 'encargado' ? 'WHERE c.encargado_id = ?1' : 'WHERE c.guia_id = ?1 OR c.guia2_id = ?1';
+  const q = db.prepare(`SELECT c.*, NULLIF(CONCAT_WS(' y ', g.nombre, g2.nombre), '') AS guia, e.nombre AS encargado,
+      (SELECT COUNT(*) FROM integrantes i WHERE i.casa_id = c.id AND i.activo = 1) AS total
+    FROM casas c LEFT JOIN usuarios g ON g.id = c.guia_id LEFT JOIN usuarios g2 ON g2.id = c.guia2_id LEFT JOIN usuarios e ON e.id = c.encargado_id
+    ${filtro} ORDER BY c.nombre`);
+  return (await (filtro ? q.bind(u.id) : q).all()).results;
+}
+async function exigirCasa(db, u, casaId) {
+  const casa = (await casasDe(db, u)).find((c) => c.id === casaId);
+  exigir(casa, 'No tiene acceso a esa casa.', 403);
+  return casa;
+}
+async function personasDe(db, u) {
+  const filtro = VEN_TODO.includes(u.rol) ? ''
+    : u.rol === 'encargado' ? 'WHERE p.guia_id = ?1 OR p.guia_id IN (SELECT guia_id FROM casas WHERE encargado_id = ?1 UNION SELECT guia2_id FROM casas WHERE encargado_id = ?1)'
+    : 'WHERE p.guia_id = ?1';
+  const q = db.prepare(`SELECT p.*, g.nombre AS guia,
+      (SELECT COUNT(*) FROM seguimientos s WHERE s.persona_id = p.id) AS notas
+    FROM personas p LEFT JOIN usuarios g ON g.id = p.guia_id ${filtro} ORDER BY p.fecha_limite`);
+  return (await (filtro ? q.bind(u.id) : q).all()).results;
+}
+async function exigirPersona(db, u, id) {
+  const p = (await personasDe(db, u)).find((x) => x.id === id);
+  exigir(p, 'No tiene acceso a esa persona.', 403);
+  return p;
+}
+async function usuarioActivo(db, id) {
+  if (!id) return null;
+  const u = await db.prepare('SELECT id FROM usuarios WHERE id = ? AND activo = 1').bind(id).first();
+  exigir(u, 'El usuario asignado no existe.');
+  return id;
+}
+
+export async function onRequest({ request, env }) {
+  try {
+    return await atender(request, env);
+  } catch (e) {
+    if (e instanceof Fallo) return json({ error: e.message }, e.estado);
+    console.error(e);
+    return json({ error: 'Ocurrió un error en el servidor.' }, 500);
+  }
+}
+
+async function atender(request, env) {
+  const db = env.DB;
+  exigir(db, 'La base de datos todavía no está conectada.', 503);
+  const url = new URL(request.url);
+  const [recurso, id, sub] = url.pathname.replace(/^\/api\//, '').split('/');
+  const m = request.method;
+  // El encabezado propio impide que otro sitio envíe cambios usando la sesión
+  exigir(m === 'GET' || request.headers.get('x-app') === '1', 'Solicitud no permitida.', 403);
+  const b = m === 'GET' ? {} : await request.json().catch(() => ({}));
+  const token = (request.headers.get('cookie') || '').match(/(?:^|; )sesion=([^;]+)/)?.[1];
+
+  // ---------- Sin sesión ----------
+  if (recurso === 'estado') {
+    const { n } = await db.prepare('SELECT COUNT(*) AS n FROM usuarios').first();
+    return json({ sinUsuarios: n === 0 });
+  }
+  if (recurso === 'inicializar' && m === 'POST') {
+    const { n } = await db.prepare('SELECT COUNT(*) AS n FROM usuarios').first();
+    exigir(n === 0, 'La plataforma ya fue configurada.', 403);
+    exigir(env.CODIGO_INICIAL && b.codigo === env.CODIGO_INICIAL, 'El código de instalación no es correcto.', 403);
+    const nombre = texto(b.nombre), correo = texto(b.correo).toLowerCase();
+    exigir(nombre && correo.includes('@'), 'Escriba el nombre y el correo.');
+    const c = await nuevaClave(b.clave);
+    const u = { id: uid(), nombre, correo, rol: 'admin' };
+    await db.prepare('INSERT INTO usuarios (id,nombre,correo,rol,clave_hash,sal) VALUES (?,?,?,?,?,?)')
+      .bind(u.id, nombre, correo, 'admin', c.hash, c.sal).run();
+    return abrirSesion(db, u);
+  }
+  if (recurso === 'entrar' && m === 'POST') {
+    const u = await db.prepare('SELECT * FROM usuarios WHERE correo = ?').bind(texto(b.correo).toLowerCase()).first();
+    exigir(!u || u.bloqueado_hasta < Date.now(), 'Demasiados intentos. Espere 15 minutos.', 429);
+    const ok = u && u.activo && (await derivar(String(b.clave ?? ''), u.sal)) === u.clave_hash;
+    if (!ok && u) {
+      const intentos = u.intentos + 1;
+      await db.prepare('UPDATE usuarios SET intentos = ?, bloqueado_hasta = ? WHERE id = ?')
+        .bind(intentos >= 5 ? 0 : intentos, intentos >= 5 ? Date.now() + 15 * 6e4 : 0, u.id).run();
+    }
+    exigir(ok, 'Correo o contraseña incorrectos.', 401);
+    await db.prepare('UPDATE usuarios SET intentos = 0, bloqueado_hasta = 0 WHERE id = ?').bind(u.id).run();
+    return abrirSesion(db, u);
+  }
+
+  // ---------- Con sesión ----------
+  const u = token && await db.prepare(`SELECT u.* FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
+    WHERE s.token_hash = ? AND s.expira > ? AND u.activo = 1`).bind(await sha(token), Date.now()).first();
+  exigir(u, 'Inicie sesión.', 401);
+  const todo = VEN_TODO.includes(u.rol);
+
+  if (recurso === 'salir' && m === 'POST') {
+    await db.prepare('DELETE FROM sesiones WHERE token_hash = ?').bind(await sha(token)).run();
+    return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
+  }
+  if (recurso === 'yo') return json({ usuario: publico(u) });
+  if (recurso === 'clave' && m === 'POST') {
+    exigir((await derivar(String(b.actual ?? ''), u.sal)) === u.clave_hash, 'La contraseña actual no es correcta.');
+    exigir(b.nueva !== b.actual, 'La nueva contraseña debe ser distinta.');
+    const c = await nuevaClave(b.nueva);
+    await db.batch([
+      db.prepare('UPDATE usuarios SET clave_hash = ?, sal = ?, debe_cambiar = 0 WHERE id = ?').bind(c.hash, c.sal, u.id),
+      db.prepare('DELETE FROM sesiones WHERE usuario_id = ?').bind(u.id)
+    ]);
+    return abrirSesion(db, { ...u, debe_cambiar: 0 });
+  }
+  exigir(!u.debe_cambiar, 'Primero cambie su contraseña temporal.', 403);
+
+  // ---------- Usuarios (solo administradores) ----------
+  if (recurso === 'usuarios') {
+    exigir(u.rol === 'admin', 'Solo un administrador puede gestionar usuarios.', 403);
+    if (m === 'GET') {
+      return json((await db.prepare('SELECT id,nombre,correo,rol,activo FROM usuarios ORDER BY nombre').all()).results);
+    }
+    const nombre = texto(b.nombre), correo = texto(b.correo).toLowerCase();
+    exigir(nombre && correo.includes('@') && ROLES.includes(b.rol), 'Complete nombre, correo y rol.');
+    const repetido = await db.prepare('SELECT id FROM usuarios WHERE correo = ?').bind(correo).first();
+    exigir(!repetido || repetido.id === id, 'Ya existe un usuario con ese correo.');
+    if (!id) {
+      const c = await nuevaClave(b.clave);
+      await db.prepare('INSERT INTO usuarios (id,nombre,correo,rol,clave_hash,sal,debe_cambiar) VALUES (?,?,?,?,?,?,1)')
+        .bind(uid(), nombre, correo, b.rol, c.hash, c.sal).run();
+    } else {
+      const activo = b.activo ? 1 : 0;
+      exigir(id !== u.id || (activo && b.rol === 'admin'), 'No puede quitarse su propio acceso.');
+      await db.prepare('UPDATE usuarios SET nombre=?, correo=?, rol=?, activo=? WHERE id=?')
+        .bind(nombre, correo, b.rol, activo, id).run();
+      if (b.clave) {
+        const c = await nuevaClave(b.clave);
+        await db.prepare('UPDATE usuarios SET clave_hash=?, sal=?, debe_cambiar=1, intentos=0, bloqueado_hasta=0 WHERE id=?')
+          .bind(c.hash, c.sal, id).run();
+      }
+      if (!activo || b.clave) await db.prepare('DELETE FROM sesiones WHERE usuario_id = ?').bind(id).run();
+    }
+    return json({ ok: true });
+  }
+  if (recurso === 'equipo') {
+    if (!todo) return json([{ id: u.id, nombre: u.nombre, rol: u.rol }]);
+    return json((await db.prepare('SELECT id,nombre,rol FROM usuarios WHERE activo = 1 ORDER BY nombre').all()).results);
+  }
+
+  // ---------- Casas de Comunión e integrantes ----------
+  if (recurso === 'casas') {
+    if (m === 'GET' && !id) return json(await casasDe(db, u));
+    if (m === 'GET' && sub === 'integrantes') {
+      await exigirCasa(db, u, id);
+      return json((await db.prepare('SELECT * FROM integrantes WHERE casa_id = ? AND activo = 1 ORDER BY nombre').bind(id).all()).results);
+    }
+    if (m === 'POST' && sub === 'integrantes') {
+      await exigirCasa(db, u, id);
+      const nombre = texto(b.nombre);
+      exigir(nombre, 'Escriba el nombre.');
+      await db.prepare('INSERT INTO integrantes (id,casa_id,nombre,telefono) VALUES (?,?,?,?)')
+        .bind(uid(), id, nombre, texto(b.telefono, 30)).run();
+      return json({ ok: true });
+    }
+    exigir(todo, 'No tiene permiso para modificar casas.', 403);
+    const nombre = texto(b.nombre);
+    exigir(nombre, 'Escriba el nombre de la casa.');
+    exigir(!b.guia2_id || b.guia2_id !== b.guia_id, 'Elija dos guías distintos.');
+    const datos = [nombre, texto(b.sede), await usuarioActivo(db, b.guia_id), await usuarioActivo(db, b.guia2_id), await usuarioActivo(db, b.encargado_id),
+      texto(b.dia, 20), texto(b.hora, 10), texto(b.direccion), b.activa === false ? 0 : 1];
+    if (id) {
+      await db.prepare('UPDATE casas SET nombre=?,sede=?,guia_id=?,guia2_id=?,encargado_id=?,dia=?,hora=?,direccion=?,activa=? WHERE id=?')
+        .bind(...datos, id).run();
+    } else {
+      await db.prepare('INSERT INTO casas (nombre,sede,guia_id,guia2_id,encargado_id,dia,hora,direccion,activa,id) VALUES (?,?,?,?,?,?,?,?,?,?)')
+        .bind(...datos, uid()).run();
+    }
+    return json({ ok: true });
+  }
+  if (recurso === 'integrantes' && m === 'DELETE') {
+    const i = await db.prepare('SELECT casa_id FROM integrantes WHERE id = ?').bind(id).first();
+    exigir(i, 'No existe.', 404);
+    await exigirCasa(db, u, i.casa_id);
+    await db.prepare('UPDATE integrantes SET activo = 0 WHERE id = ?').bind(id).run();
+    return json({ ok: true });
+  }
+
+  // ---------- Reporte semanal ----------
+  if (recurso === 'reportes') {
+    if (m === 'GET') {
+      const visibles = new Set((await casasDe(db, u)).map((c) => c.id));
+      const casa = url.searchParams.get('casa'), fecha = url.searchParams.get('fecha');
+      if (casa && fecha) {
+        await exigirCasa(db, u, casa);
+        const r = await db.prepare('SELECT * FROM reportes WHERE casa_id = ? AND fecha = ?').bind(casa, fecha).first();
+        const asistencias = r ? (await db.prepare('SELECT * FROM asistencias WHERE reporte_id = ?').bind(r.id).all()).results : [];
+        const autor = r && await db.prepare('SELECT nombre FROM usuarios WHERE id = ?').bind(r.creado_por).first();
+        return json({ reporte: r && { ...r, autor: autor?.nombre }, asistencias });
+      }
+      const filas = (await db.prepare(`SELECT r.*, c.nombre AS casa,
+          SUM(a.estado = 'presente') AS presentes, SUM(a.estado = 'ausente') AS ausentes,
+          SUM(a.estado = 'justificado') AS justificados
+        FROM reportes r JOIN casas c ON c.id = r.casa_id LEFT JOIN asistencias a ON a.reporte_id = r.id
+        GROUP BY r.id ORDER BY r.fecha DESC, c.nombre LIMIT 500`).all()).results;
+      return json(filas.filter((r) => visibles.has(r.casa_id)));
+    }
+    await exigirCasa(db, u, b.casa_id);
+    exigir(esFecha(b.fecha), 'Elija la fecha de la reunión.');
+    const ofrenda = Number(b.ofrenda || 0), visitas = Number(b.visitas || 0);
+    exigir(Number.isInteger(ofrenda) && ofrenda >= 0 && Number.isInteger(visitas) && visitas >= 0,
+      'La ofrenda y las visitas deben ser números enteros.');
+    const propios = new Set((await db.prepare('SELECT id FROM integrantes WHERE casa_id = ?').bind(b.casa_id).all()).results.map((x) => x.id));
+    const lista = Array.isArray(b.asistencias) ? b.asistencias : [];
+    exigir(lista.every((a) => propios.has(a.integrante_id) && ['presente', 'ausente', 'justificado'].includes(a.estado)),
+      'La lista de asistencia no es válida.');
+    const previo = await db.prepare('SELECT id FROM reportes WHERE casa_id = ? AND fecha = ?').bind(b.casa_id, b.fecha).first();
+    const rid = previo?.id || uid();
+    await db.batch([
+      db.prepare(`INSERT INTO reportes (id,casa_id,fecha,ofrenda,visitas,tema,observaciones,creado_por) VALUES (?,?,?,?,?,?,?,?)
+        ON CONFLICT(casa_id,fecha) DO UPDATE SET ofrenda=excluded.ofrenda, visitas=excluded.visitas,
+        tema=excluded.tema, observaciones=excluded.observaciones, creado_por=excluded.creado_por`)
+        .bind(rid, b.casa_id, b.fecha, ofrenda, visitas, texto(b.tema), texto(b.observaciones, 1000), u.id),
+      ...lista.map((a) => db.prepare('INSERT OR REPLACE INTO asistencias VALUES (?,?,?,?)')
+        .bind(rid, a.integrante_id, a.estado, texto(a.motivo)))
+    ]);
+    return json({ ok: true });
+  }
+
+  // ---------- Personas nuevas y seguimiento ----------
+  if (recurso === 'personas') {
+    if (m === 'GET' && !id) return json(await personasDe(db, u));
+    if (sub === 'notas') {
+      await exigirPersona(db, u, id);
+      if (m === 'GET') {
+        return json((await db.prepare(`SELECT s.fecha, s.nota, x.nombre AS autor FROM seguimientos s
+          LEFT JOIN usuarios x ON x.id = s.usuario_id WHERE s.persona_id = ? ORDER BY s.fecha DESC`).bind(id).all()).results);
+      }
+      const nota = texto(b.nota, 1000);
+      exigir(nota && esFecha(b.fecha), 'Escriba la nota del seguimiento.');
+      await db.prepare('INSERT INTO seguimientos VALUES (?,?,?,?,?)').bind(uid(), id, b.fecha, nota, u.id).run();
+      return json({ ok: true });
+    }
+    const nombre = texto(b.nombre);
+    exigir(nombre && esFecha(b.fecha_ingreso) && esFecha(b.fecha_limite), 'Complete nombre y fechas.');
+    const estado = ['seguimiento', 'integrada', 'retirada'].includes(b.estado) ? b.estado : 'seguimiento';
+    const previa = id ? await exigirPersona(db, u, id) : null;
+    // Solo quien ve todo puede reasignar el guía
+    const guia = todo ? await usuarioActivo(db, b.guia_id) : previa ? previa.guia_id : u.id;
+    const datos = [nombre, texto(b.telefono, 30), texto(b.direccion), texto(b.actividad), b.fecha_ingreso, guia, b.fecha_limite, estado];
+    if (id) {
+      await db.prepare('UPDATE personas SET nombre=?,telefono=?,direccion=?,actividad=?,fecha_ingreso=?,guia_id=?,fecha_limite=?,estado=? WHERE id=?')
+        .bind(...datos, id).run();
+    } else {
+      await db.prepare('INSERT INTO personas (nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,fecha_limite,estado,id) VALUES (?,?,?,?,?,?,?,?,?)')
+        .bind(...datos, uid()).run();
+    }
+    return json({ ok: true });
+  }
+
+  // ---------- Cronograma ----------
+  if (recurso === 'actividades') {
+    const visibles = new Set((await casasDe(db, u)).map((c) => c.id));
+    const puede = (casaId) => (casaId ? visibles.has(casaId) : todo);
+    if (m === 'GET') {
+      const desde = url.searchParams.get('desde'), hasta = url.searchParams.get('hasta');
+      exigir(esFecha(desde) && esFecha(hasta), 'Periodo no válido.');
+      const filas = (await db.prepare(`SELECT a.*, c.nombre AS casa FROM actividades a LEFT JOIN casas c ON c.id = a.casa_id
+        WHERE a.fecha BETWEEN ? AND ? ORDER BY a.fecha, a.hora`).bind(desde, hasta).all()).results;
+      return json(filas.filter((a) => !a.casa_id || visibles.has(a.casa_id))
+        .map((a) => ({ ...a, editable: puede(a.casa_id) })));
+    }
+    if (m === 'DELETE') {
+      const a = await db.prepare('SELECT casa_id FROM actividades WHERE id = ?').bind(id).first();
+      exigir(a && puede(a.casa_id), 'No tiene permiso.', 403);
+      await db.prepare('DELETE FROM actividades WHERE id = ?').bind(id).run();
+      return json({ ok: true });
+    }
+    const casaId = b.casa_id || null, titulo = texto(b.titulo);
+    exigir(puede(casaId), 'No tiene permiso para esa actividad.', 403);
+    exigir(titulo && Array.isArray(b.fechas) && b.fechas.length && b.fechas.length <= 20 && b.fechas.every(esFecha),
+      'Complete el título y la fecha.');
+    await db.batch(b.fechas.map((f) => db.prepare('INSERT INTO actividades VALUES (?,?,?,?,?,?,?)')
+      .bind(uid(), casaId, texto(b.tipo, 20), titulo, f, texto(b.hora, 10), texto(b.lugar))));
+    return json({ ok: true });
+  }
+
+  throw new Fallo(404, 'No encontrado.');
+}
