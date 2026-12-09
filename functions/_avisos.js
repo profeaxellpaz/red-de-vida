@@ -65,6 +65,21 @@ export async function recordatorios(env) {
       lineas: [`El reporte de seguimiento de ${p.nombre} ${vencido ? 'venció' : 'vence'} el ${p.fecha_limite}.`] });
   }
 
+  // Registro cuatrimestral: debe estar entregado antes de iniciar el cuatrimestre
+  const actual = ahora.getUTCFullYear() * 3 + Math.floor(ahora.getUTCMonth() / 4);
+  const inicioSiguiente = Date.UTC(Math.floor((actual + 1) / 3), ((actual + 1) % 3) * 4, 1);
+  const periodos = [[actual, 'vencido', 'Todavía falta el registro de este cuatrimestre']];
+  const faltan = Math.ceil((inicioSiguiente - ahora.getTime()) / 864e5);
+  if (faltan <= 14) periodos.push([actual + 1, faltan <= 3 ? 'urgente' : 'pronto', 'Entregue el registro antes de que inicie el cuatrimestre']);
+  for (const [p, nivel, asunto] of periodos) {
+    const sin = (await db.prepare(`SELECT * FROM casas c WHERE activa = 1 AND NOT EXISTS
+      (SELECT 1 FROM registros r WHERE r.casa_id = c.id AND r.anio = ?1 AND r.cuatri = ?2)`).bind(Math.floor(p / 3), p % 3).all()).results;
+    for (const c of sin) {
+      pendientes.push({ clave: `registro:${c.id}:${p}:${nivel}`, usuarios: [c.guia_id, c.guia2_id], asunto: `${asunto}: ${c.nombre}`,
+        lineas: [`Llene el Registro de Casa de Comunión de ${c.nombre} en la sección Registro.`] });
+    }
+  }
+
   const nuevos = [];
   for (const m of pendientes) {
     const r = await db.prepare('INSERT OR IGNORE INTO envios (clave, fecha) VALUES (?, ?)').bind(m.clave, dia(0)).run();

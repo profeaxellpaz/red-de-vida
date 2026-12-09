@@ -313,6 +313,77 @@ async function atender(request, env, avisar) {
     return json({ ok: true });
   }
 
+  // ---------- Registro de Casa de Comunión (uno por cuatrimestre) ----------
+  if (recurso === 'registros') {
+    const hoy = new Date(Date.now() - 6 * 36e5).toISOString().slice(0, 10);
+    if (m === 'POST' && sub === 'recibido') {
+      exigir(todo, 'Solo el Pastor o Secretario marca el recibido.', 403);
+      await db.prepare('UPDATE registros SET fecha_recibido = ?, recibido_por = ? WHERE id = ?').bind(hoy, u.id, id).run();
+      return json({ ok: true });
+    }
+    const q = (n) => (m === 'GET' ? url.searchParams.get(n) : b[n]);
+    const anio = Number(q('anio')), cuatri = Number(q('cuatri'));
+    exigir(Number.isInteger(anio) && anio > 2000 && anio < 2100 && [0, 1, 2].includes(cuatri), 'Cuatrimestre no válido.');
+    const casas = await casasDe(db, u);
+    if (m === 'GET' && !q('casa')) {
+      const filas = (await db.prepare(`SELECT r.casa_id, r.fecha_entrega, r.fecha_recibido FROM registros r
+        WHERE r.anio = ? AND r.cuatri = ?`).bind(anio, cuatri).all()).results;
+      return json(casas.filter((c) => c.activa).map((c) => ({ id: c.id, nombre: c.nombre, ...filas.find((f) => f.casa_id === c.id) })));
+    }
+    const casa = await exigirCasa(db, u, q('casa') || b.casa_id);
+    const previo = await db.prepare(`SELECT r.*, e.nombre AS enviado, x.nombre AS recibe FROM registros r
+      LEFT JOIN usuarios e ON e.id = r.enviado_por LEFT JOIN usuarios x ON x.id = r.recibido_por
+      WHERE r.casa_id = ? AND r.anio = ? AND r.cuatri = ?`).bind(casa.id, anio, cuatri).first();
+    const miembros = (await db.prepare('SELECT * FROM integrantes WHERE casa_id = ? AND activo = 1 ORDER BY nombre').bind(casa.id).all()).results;
+    if (m === 'GET') {
+      const anterior = await db.prepare(`SELECT datos FROM registros WHERE casa_id = ? AND (anio * 3 + cuatri) < ?
+        ORDER BY anio DESC, cuatri DESC LIMIT 1`).bind(casa.id, anio * 3 + cuatri).first();
+      return json({ registro: previo && { ...previo, datos: JSON.parse(previo.datos) },
+        anterior: anterior && JSON.parse(anterior.datos), casa, miembros });
+    }
+    const d = b.datos || {};
+    const datos = {};
+    for (const k of ['zona', 'apertura', 'dia', 'hora', 'canton', 'distrito', 'direccion', 'anfitrion', 'anfitrion_tel']) datos[k] = texto(d[k]);
+    datos.notas = texto(d.notas, 1000);
+    datos.guias = [0, 1].map((n) => ({ nombre: texto(d.guias?.[n]?.nombre), telefono: texto(d.guias?.[n]?.telefono, 30), ministerio: texto(d.guias?.[n]?.ministerio) }));
+    exigir(datos.guias[0].nombre, 'Escriba el nombre del primer guía.');
+    const ids = new Set(miembros.map((x) => x.id));
+    exigir(Array.isArray(d.integrantes) && d.integrantes.length <= 60, 'La lista de integrantes no es válida.');
+    const cambios = [];
+    datos.integrantes = d.integrantes.filter((i) => texto(i.nombre)).map((i) => {
+      const fila = { id: ids.has(i.id) ? i.id : uid(), nombre: texto(i.nombre), telefono: texto(i.telefono, 30),
+        visita: esFecha(i.visita) ? i.visita : '', leccion: texto(i.leccion, 40), renovarte: esFecha(i.renovarte) ? i.renovarte : '', sirve: texto(i.sirve) };
+      cambios.push(ids.has(i.id)
+        ? db.prepare('UPDATE integrantes SET nombre = ?, telefono = ? WHERE id = ?').bind(fila.nombre, fila.telefono, fila.id)
+        : db.prepare('INSERT INTO integrantes (id,casa_id,nombre,telefono) VALUES (?,?,?,?)').bind(fila.id, casa.id, fila.nombre, fila.telefono));
+      return fila;
+    });
+    // La boleta del cuatrimestre actual o siguiente actualiza la casa y su lista de integrantes
+    const ahora = Number(hoy.slice(0, 4)) * 3 + Math.floor((Number(hoy.slice(5, 7)) - 1) / 4);
+    if (anio * 3 + cuatri >= ahora) {
+      const quedan = new Set(datos.integrantes.map((i) => i.id));
+      if (quedan.size) {
+        miembros.filter((x) => !quedan.has(x.id)).forEach((x) => cambios.push(db.prepare('UPDATE integrantes SET activo = 0 WHERE id = ?').bind(x.id)));
+      }
+      cambios.push(db.prepare('UPDATE casas SET dia = ?, hora = ?, direccion = ? WHERE id = ?')
+        .bind(datos.dia || casa.dia, datos.hora || casa.hora, datos.direccion || casa.direccion, casa.id));
+    } else {
+      cambios.length = 0;
+    }
+    await db.batch([
+      db.prepare(`INSERT INTO registros (id,casa_id,anio,cuatri,datos,enviado_por,fecha_entrega) VALUES (?,?,?,?,?,?,?)
+        ON CONFLICT(casa_id,anio,cuatri) DO UPDATE SET datos = excluded.datos, enviado_por = excluded.enviado_por,
+        fecha_entrega = excluded.fecha_entrega, fecha_recibido = NULL, recibido_por = NULL`)
+        .bind(previo?.id || uid(), casa.id, anio, cuatri, JSON.stringify(datos), u.id, hoy),
+      ...cambios
+    ]);
+    const periodo = `${['enero a abril', 'mayo a agosto', 'septiembre a diciembre'][cuatri]} ${anio}`;
+    avisar({ usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], asunto: `Registro de casa: ${casa.nombre}`,
+      lineas: [`${u.nombre} ${previo ? 'actualizó' : 'entregó'} el registro de ${casa.nombre} (${periodo}).`,
+        `Integrantes: ${datos.integrantes.length}.`] });
+    return json({ ok: true });
+  }
+
   // ---------- Cronograma ----------
   if (recurso === 'actividades') {
     const visibles = new Set((await casasDe(db, u)).map((c) => c.id));

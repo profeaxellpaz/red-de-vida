@@ -96,7 +96,7 @@
 
   // ---------- Vistas ----------
   const VISTAS = {
-    inicio: ['🏠', 'Inicio'], casas: ['🏘️', 'Casas'], reportes: ['📝', 'Reportes'],
+    inicio: ['🏠', 'Inicio'], casas: ['🏘️', 'Casas'], registro: ['📋', 'Registro'], reportes: ['📝', 'Reportes'],
     personas: ['🌱', 'Nuevas'], cronograma: ['🗓️', 'Cronograma'], usuarios: ['👥', 'Usuarios']
   };
   const vistaActual = () => { const v = location.hash.slice(1); return VISTAS[v] && (v !== 'usuarios' || yo.rol === 'admin') ? v : 'inicio'; };
@@ -132,7 +132,34 @@
   }
 
   const alClic = (c, attr, f) => $$(`[data-${attr}]`, c).forEach((b) => (b.onclick = intentar(() => f(b.getAttribute('data-' + attr)))));
-  let casaElegida = '', fechaElegida = iso(), cuatri = null;
+  let casaElegida = '', fechaElegida = iso(), cuatri = null, periodo = null;
+  const NOMBRES_CUATRI = ['Enero – Abril', 'Mayo – Agosto', 'Septiembre – Diciembre'];
+  const filaIntegrante = (i = {}) => `<div class="tarjeta miembro" data-miembro="${esc(i.id)}"><div class="tres">
+    ${[['nombre', 'Nombre completo', 'text'], ['telefono', 'Teléfono', 'tel'], ['visita', 'Fecha de última visita', 'date'],
+      ['leccion', 'Lección máxima de leche espiritual', 'text'], ['renovarte', 'Fecha del último Renovarte', 'date'],
+      ['sirve', 'Área en que sirve en la iglesia', 'text']].map(([k, t, tipo]) =>
+      `<label>${t}<input data-c="${k}" type="${tipo}" value="${esc(i[k])}"></label>`).join('')}</div>
+    <button type="button" class="boton chico" data-fuera>Quitar</button></div>`;
+
+  // Hoja imprimible con el mismo orden de la boleta en papel
+  function imprimirRegistro(d, meta) {
+    const celda = (t, v, n = 1) => `<td colspan="${n}"><b>${t}:</b> ${esc(v)}</td>`;
+    const titulo = (t) => `<tr><th colspan="6">${t}</th></tr>`;
+    const filas = [...d.integrantes, ...Array(Math.max(0, 10 - d.integrantes.length)).fill({})];
+    $('#hoja').innerHTML = `<h1>REGISTRO DE CASA COMUNIÓN</h1><table>
+      <tr>${celda('Fecha de entrega', meta.fecha_entrega, 2)}${celda('Fecha de recibido', meta.fecha_recibido, 2)}${celda('Conectados que recibe', meta.recibe, 2)}</tr>
+      ${titulo('Información de los guías')}<tr><th colspan="3">Nombre completo</th><th>Teléfono</th><th colspan="2">Ministerio que sirve</th></tr>
+      ${d.guias.map((g, n) => `<tr><td colspan="3">${n + 1}. ${esc(g.nombre)}</td><td>${esc(g.telefono)}</td><td colspan="2">${esc(g.ministerio)}</td></tr>`).join('')}
+      ${titulo('Información de la casa comunión')}
+      <tr>${celda('Zona', d.zona)}${celda('Fecha de apertura', d.apertura, 2)}${celda('Día', d.dia)}${celda('Hora de inicio', d.hora, 2)}</tr>
+      <tr>${celda('Cantón', d.canton)}${celda('Distrito', d.distrito, 2)}${celda('Dirección exacta', d.direccion, 3)}</tr>
+      <tr>${celda('Anfitrión', d.anfitrion, 3)}${celda('Teléfono', d.anfitrion_tel, 3)}</tr>
+      ${titulo('Integrantes de la casa comunión')}
+      <tr><th>Nombre completo</th><th>Teléfono</th><th>Fecha de última visita</th><th>Lección máxima de leche espiritual</th><th>Fecha del último renovarte</th><th>Sirve en alguna área en la iglesia</th></tr>
+      ${filas.map((i) => `<tr>${['nombre', 'telefono', 'visita', 'leccion', 'renovarte', 'sirve'].map((k) => `<td>${esc(i[k]) || '&nbsp;'}</td>`).join('')}</tr>`).join('')}
+      </table><p><b>Notas:</b> ${esc(d.notas)}</p>`;
+    print();
+  }
 
   const PINTORES = {
     async inicio() {
@@ -193,6 +220,71 @@
         alClic(el, 'nueva', () => editar());
         alClic(el, 'editar', (id) => editar(casas.find((c) => c.id === id)));
         alClic(el, 'gente', (id) => integrantes(casas.find((c) => c.id === id)));
+      }];
+    },
+
+    async registro() {
+      const casas = await api('casas');
+      if (!casas.length) return [cabeza('Registro de Casa de Comunión') + vacio('Necesita una Casa de Comunión asignada.')];
+      if (!periodo) {
+        // A menos de 45 días del siguiente cuatrimestre se propone llenar ese
+        const hoy = new Date(), n = Math.floor(hoy.getMonth() / 4);
+        const cerca = new Date(hoy.getFullYear(), n * 4 + 4, 1) - hoy < 45 * 864e5;
+        const t = hoy.getFullYear() * 3 + n + (cerca ? 1 : 0);
+        periodo = { anio: Math.floor(t / 3), n: t % 3 };
+      }
+      if (!casas.some((c) => c.id === casaElegida)) casaElegida = casas[0].id;
+      const qs = `anio=${periodo.anio}&cuatri=${periodo.n}`;
+      const [estado, info] = await Promise.all([api('registros?' + qs), api(`registros?${qs}&casa=${casaElegida}`)]);
+      const { registro, anterior, casa, miembros } = info;
+      const base = registro?.datos || anterior || {};
+      const [g1, g2] = (casa.guia || '').split(' y ');
+      const d = { canton: 'Siquirres', ...base, dia: base.dia || casa.dia, hora: base.hora || casa.hora, direccion: base.direccion || casa.direccion,
+        guias: base.guias || [{ nombre: g1 }, { nombre: g2 }],
+        integrantes: registro ? base.integrantes : miembros.map((m) => ({ ...(anterior?.integrantes.find((x) => x.id === m.id) || {}), id: m.id, nombre: m.nombre, telefono: m.telefono })) };
+      const chip = (r) => r.fecha_recibido ? '<span class="chip verde">Recibido</span>' : r.fecha_entrega ? '<span class="chip oro">Entregado</span>' : '<span class="chip rojo">Pendiente</span>';
+      const guia = (n) => `<div class="tres">${[['nombre', 'Nombre completo'], ['telefono', 'Teléfono'], ['ministerio', 'Ministerio que sirve']].map(([k, t]) =>
+        campo(`g${n}_${k}`, `Guía ${n + 1}: ${t.toLowerCase()}`, d.guias[n]?.[k], n === 0 && k === 'nombre' ? 'required' : '')).map((x) => `<div>${x}</div>`).join('')}</div>`;
+      return [`${cabeza('Registro de Casa de Comunión', `<button class="boton" data-mover="-1" aria-label="Cuatrimestre anterior">‹</button>
+          <span class="chip">${NOMBRES_CUATRI[periodo.n]} ${periodo.anio}</span><button class="boton" data-mover="1" aria-label="Cuatrimestre siguiente">›</button>`)}
+        <div class="rejilla" style="margin-bottom:18px">${estado.map((r) => `<button class="fila ${r.id === casaElegida ? 'elegida' : ''}" data-casa="${r.id}"><b>${esc(r.nombre)}</b>${chip(r)}</button>`).join('')}</div>
+        <form class="tarjeta" id="reg">
+          ${registro ? `<p><span class="chip oro">Entregado el ${fecha(registro.fecha_entrega)} por ${esc(registro.enviado)}</span>
+            ${registro.fecha_recibido ? `<span class="chip verde">Recibido el ${fecha(registro.fecha_recibido)} por ${esc(registro.recibe)}</span>` : ''}</p>` : ''}
+          <h2 style="margin-top:12px">Información de los guías</h2>${guia(0)}${guia(1)}
+          <h2 style="margin-top:24px">Información de la casa</h2>
+          <div class="tres"><div>${campo('zona', 'Zona', d.zona)}</div><div>${campo('apertura', 'Fecha de apertura', d.apertura, 'type="date"')}</div>
+            <div>${lista('dia', 'Día', DIAS.map((x) => [x, x]), d.dia)}</div><div>${campo('hora', 'Hora de inicio', d.hora, 'type="time"')}</div>
+            <div>${campo('canton', 'Cantón', d.canton)}</div><div>${campo('distrito', 'Distrito', d.distrito)}</div>
+            <div>${campo('anfitrion', 'Anfitrión', d.anfitrion)}</div><div>${campo('anfitrion_tel', 'Teléfono del anfitrión', d.anfitrion_tel, 'type="tel"')}</div></div>
+          ${campo('direccion', 'Dirección exacta', d.direccion)}
+          <h2 style="margin:24px 0 10px">Integrantes</h2>
+          <div class="filas" id="miembros">${(d.integrantes.length ? d.integrantes : [{}]).map(filaIntegrante).join('')}</div>
+          <button type="button" class="boton chico" data-agregar="1" style="margin-top:10px">Agregar integrante</button>
+          ${area('notas', 'Notas', d.notas)}
+          <div class="acciones">
+            ${registro ? '<button type="button" class="boton" data-imprimir="1">Imprimir / PDF</button>' : ''}
+            ${registro && !registro.fecha_recibido && veTodo() ? '<button type="button" class="boton" data-recibido="1">Marcar como recibido</button>' : ''}
+            <button class="boton lleno">${registro ? 'Actualizar registro' : 'Entregar registro'}</button></div>
+        </form>`,
+      (el) => {
+        alClic(el, 'mover', (paso) => { const t = periodo.anio * 3 + periodo.n + Number(paso); periodo = { anio: Math.floor(t / 3), n: t % 3 }; return pintar(); });
+        alClic(el, 'casa', (id) => { casaElegida = id; return pintar(); });
+        const form = $('#reg', el);
+        const quitar = () => $$('[data-fuera]', form).forEach((b) => (b.onclick = () => b.closest('[data-miembro]').remove()));
+        quitar();
+        alClic(el, 'agregar', () => { $('#miembros', form).insertAdjacentHTML('beforeend', filaIntegrante()); quitar(); });
+        alClic(el, 'imprimir', () => imprimirRegistro(registro.datos, registro));
+        alClic(el, 'recibido', async () => { await api(`registros/${registro.id}/recibido`, 'POST', {}); aviso('Marcado como recibido'); await pintar(); });
+        form.onsubmit = intentar(async (e) => {
+          e.preventDefault();
+          const v = Object.fromEntries(new FormData(form));
+          const datos = { ...v,
+            guias: [0, 1].map((n) => ({ nombre: v[`g${n}_nombre`], telefono: v[`g${n}_telefono`], ministerio: v[`g${n}_ministerio`] })),
+            integrantes: $$('[data-miembro]', form).map((f) => ({ id: f.dataset.miembro, ...Object.fromEntries($$('[data-c]', f).map((x) => [x.dataset.c, x.value])) })) };
+          await api('registros', 'POST', { casa_id: casaElegida, anio: periodo.anio, cuatri: periodo.n, datos });
+          aviso('Registro entregado'); await pintar();
+        });
       }];
     },
 

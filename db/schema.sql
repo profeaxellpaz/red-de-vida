@@ -39,3 +39,8 @@ CREATE TABLE IF NOT EXISTS actividades (
   fecha TEXT NOT NULL, hora TEXT, lugar TEXT
 );
 CREATE TABLE IF NOT EXISTS envios (clave TEXT PRIMARY KEY, fecha TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS registros (
+  id TEXT PRIMARY KEY, casa_id TEXT NOT NULL REFERENCES casas(id), anio INTEGER NOT NULL, cuatri INTEGER NOT NULL,
+  datos TEXT NOT NULL, enviado_por TEXT REFERENCES usuarios(id), fecha_entrega TEXT NOT NULL,
+  fecha_recibido TEXT, recibido_por TEXT REFERENCES usuarios(id), UNIQUE (casa_id, anio, cuatri)
+);
