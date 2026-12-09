@@ -13,6 +13,16 @@
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const TIPOS = { casa: 'Casa de Comunión', pesca: 'Pesca', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
+  // Preferencias de este dispositivo: tema y menú lateral
+  const preferencia = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+  function aplicarTema(tema) {
+    document.documentElement.dataset.tema = tema;
+    $('meta[name=theme-color]').content = tema === 'claro' ? '#f4f5fa' : '#07080f';
+    const b = $('#tema'); if (b) b.textContent = tema === 'claro' ? '🌙 Oscuro' : '☀️ Claro';
+  }
+  const menuVisible = (si) => { document.body.classList.toggle('sin-menu', !si); preferencia('menu', si ? 'si' : 'no'); };
+  aplicarTema(preferencia('tema') === 'claro' ? 'claro' : 'oscuro');
+  document.body.classList.toggle('sin-menu', preferencia('menu') === 'no');
   const veTodo = () => ['admin', 'pastor', 'gestor'].includes(yo.rol);
 
   async function api(ruta, metodo = 'GET', datos) {
@@ -108,8 +118,13 @@
       <nav aria-label="Secciones">${Object.entries(VISTAS).filter(([k]) => k !== 'usuarios' || yo.rol === 'admin')
         .map(([k, [i, t]]) => `<a href="#${k}"><span aria-hidden="true">${i}</span>${t}</a>`).join('')}</nav>
       <div class="cuenta"><span>${esc(yo.nombre)}<br><span class="suave">${ROLES[yo.rol]}</span><br></span>
+        <button class="boton chico" id="tema"></button><button class="boton chico" id="ocultarMenu">⟨ Ocultar menú</button>
         <button class="boton chico" id="miClave">Contraseña</button><button class="boton chico" id="salir">Salir</button></div>
-      </aside><main id="vista"></main></div>`;
+      </aside><button class="boton mostrar-menu" id="mostrarMenu" aria-label="Mostrar menú" title="Mostrar menú">☰</button><main id="vista"></main></div>`;
+    aplicarTema(document.documentElement.dataset.tema);
+    $('#tema').onclick = () => { const t = document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro'; preferencia('tema', t); aplicarTema(t); };
+    $('#ocultarMenu').onclick = () => menuVisible(false);
+    $('#mostrarMenu').onclick = () => menuVisible(true);
     $('#salir').onclick = intentar(async () => { await api('salir', 'POST', {}); yo = null; pantallaAcceso(); });
     $('#miClave').onclick = () => ventana('Cambiar contraseña',
       campo('actual', 'Contraseña actual', '', 'type="password" required autocomplete="current-password"')

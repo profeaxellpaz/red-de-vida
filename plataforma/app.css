@@ -1,8 +1,12 @@
 :root { --fondo: #07080f; --capa: #11131f; --linea: rgba(255,255,255,.09); --suave: #a8adc2;
   --oro: #ffc43d; --rojo: #ff3d5a; --azul: #4d7cff; --verde: #2fd48f;
-  --degradado: linear-gradient(100deg, var(--oro), var(--rojo) 55%, var(--azul)); }
+  --texto: #fff; --campo: #0b0d17; --tenue: rgba(255,255,255,.07); --rojo-texto: #ff8294; --oro-texto: var(--oro); --verde-texto: var(--verde);
+  --degradado: linear-gradient(100deg, var(--oro), var(--rojo) 55%, var(--azul)); color-scheme: dark; }
+:root[data-tema=claro] { --fondo: #f4f5fa; --capa: #fff; --linea: rgba(15,18,40,.13); --suave: #555b73;
+  --texto: #14162a; --campo: #fff; --tenue: rgba(15,18,40,.05); --rojo-texto: #b3122c; --oro-texto: #805700; --verde-texto: #0b6e48;
+  color-scheme: light; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: "Plus Jakarta Sans", system-ui, sans-serif; background: var(--fondo); color: #fff; line-height: 1.5; min-height: 100dvh; }
+body { font-family: "Plus Jakarta Sans", system-ui, sans-serif; background: var(--fondo); color: var(--texto); line-height: 1.5; min-height: 100dvh; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 3px solid var(--oro); outline-offset: 2px; }
 h1 { font-size: clamp(1.8rem, 4vw, 2.8rem); letter-spacing: -.035em; line-height: 1.1; }
@@ -11,21 +15,21 @@ h2 { font-size: 1.25rem; letter-spacing: -.02em; }
 .color { background: var(--degradado); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
 .boton { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--linea);
-  background: rgba(255,255,255,.07); color: #fff; font: inherit; font-weight: 700; font-size: .9rem; padding: 11px 20px;
+  background: var(--tenue); color: var(--texto); font: inherit; font-weight: 700; font-size: .9rem; padding: 11px 20px;
   border-radius: 999px; cursor: pointer; }
-.boton.lleno { background: var(--degradado); border: 0; }
+.boton.lleno { background: var(--degradado); color: #fff; border: 0; }
 .boton.chico { padding: 7px 14px; font-size: .8rem; }
 .boton:disabled { opacity: .5; }
 
 label { display: block; font-size: .8rem; font-weight: 700; color: var(--suave); margin: 14px 0 6px; }
-input, select, textarea { width: 100%; font: inherit; color: #fff; background: #0b0d17; border: 1px solid var(--linea);
-  border-radius: 14px; padding: 12px 14px; color-scheme: dark; }
+input, select, textarea { width: 100%; font: inherit; color: var(--texto); background: var(--campo); border: 1px solid var(--linea);
+  border-radius: 14px; padding: 12px 14px; }
 input[type=checkbox] { width: auto; margin-right: 8px; }
 
 .acceso { min-height: 100dvh; display: grid; place-items: center; padding: 20px;
   background: radial-gradient(circle at 15% 10%, rgba(255,61,90,.28), transparent 45%),
     radial-gradient(circle at 85% 90%, rgba(77,124,255,.28), transparent 45%); }
-.acceso form { width: 100%; max-width: 400px; background: rgba(17,19,31,.85); border: 1px solid var(--linea);
+.acceso form { width: 100%; max-width: 400px; background: var(--capa); border: 1px solid var(--linea);
   border-radius: 28px; padding: 32px 24px; text-align: center; }
 .acceso label { text-align: left; }
 .acceso img { height: 96px; }
@@ -40,7 +44,7 @@ input[type=checkbox] { width: auto; margin-right: 8px; }
 .lateral nav { display: flex; flex-direction: column; gap: 4px; }
 .lateral nav a { display: flex; gap: 12px; align-items: center; padding: 11px 14px; border-radius: 14px; color: var(--suave);
   text-decoration: none; font-weight: 500; font-size: .92rem; }
-.lateral nav a.activo { color: #fff; background: linear-gradient(100deg, rgba(255,61,90,.28), rgba(77,124,255,.28)); font-weight: 700; }
+.lateral nav a.activo { color: var(--texto); background: linear-gradient(100deg, rgba(255,61,90,.28), rgba(77,124,255,.28)); font-weight: 700; }
 .cuenta { margin-top: auto; border-top: 1px solid var(--linea); padding-top: 14px; font-size: .85rem; }
 .cuenta .boton { margin: 8px 6px 0 0; }
 main { padding: 28px clamp(16px, 3vw, 44px) 40px; min-width: 0; }
@@ -55,27 +59,40 @@ main { padding: 28px clamp(16px, 3vw, 44px) 40px; min-width: 0; }
   background: var(--capa); border: 1px solid var(--linea); border-radius: 18px; padding: 14px 18px; }
 .fila > div:first-child { min-width: 180px; flex: 1; }
 .chip { display: inline-block; padding: 3px 11px; border-radius: 999px; font-size: .74rem; font-weight: 700; background: var(--linea); }
-.chip.verde { background: rgba(47,212,143,.18); color: var(--verde); }
-.chip.rojo { background: rgba(255,61,90,.18); color: #ff8294; }
-.chip.oro { background: rgba(255,196,61,.18); color: var(--oro); }
+.chip.verde { background: rgba(47,212,143,.18); color: var(--verde-texto); }
+.chip.rojo { background: rgba(255,61,90,.18); color: var(--rojo-texto); }
+.chip.oro { background: rgba(255,196,61,.18); color: var(--oro-texto); }
 .vacio { text-align: center; color: var(--suave); padding: 48px 16px; border: 1px dashed var(--linea); border-radius: 24px; }
 .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .estados { display: flex; gap: 6px; flex-wrap: wrap; }
 .estados button { border: 1px solid var(--linea); background: none; color: var(--suave); font: inherit; font-size: .8rem;
   font-weight: 700; padding: 8px 14px; border-radius: 999px; cursor: pointer; }
-.estados button[aria-pressed=true] { color: var(--fondo); border-color: transparent; }
+.estados button[aria-pressed=true] { color: #07080f; border-color: transparent; }
 .estados button[data-e=presente][aria-pressed=true] { background: var(--verde); }
 .estados button[data-e=ausente][aria-pressed=true] { background: var(--rojo); }
 .estados button[data-e=justificado][aria-pressed=true] { background: var(--oro); }
 
-.modal { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.65); display: grid; place-items: center; padding: 14px; }
-.modal > div { width: 100%; max-width: 520px; max-height: 92dvh; overflow: auto; background: var(--capa);
-  border: 1px solid var(--linea); border-radius: 28px; padding: 24px; }
+/* Los formularios ocupan toda la pantalla */
+.modal { position: fixed; inset: 0; z-index: 20; background: var(--fondo); overflow: auto; }
+.modal > div { width: 100%; max-width: 760px; min-height: 100%; margin: 0 auto; padding: 28px 20px 0; display: flex; flex-direction: column; }
+.modal h2 { font-size: clamp(1.6rem, 4vw, 2.2rem); margin-bottom: 8px; }
+.modal form { flex: 1; display: flex; flex-direction: column; }
 .acciones { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; flex-wrap: wrap; }
-.aviso { position: fixed; z-index: 30; left: 50%; bottom: 90px; translate: -50% 0; background: #fff; color: var(--fondo);
+.modal .acciones { position: sticky; bottom: 0; margin-top: auto; padding: 16px 0 calc(16px + env(safe-area-inset-bottom));
+  background: var(--fondo); border-top: 1px solid var(--linea); }
+body:has(.modal:not([hidden])) { overflow: hidden; }
+.mostrar-menu { display: none; }
+@media (min-width: 861px) {
+  .sin-menu .marco { grid-template-columns: 1fr; }
+  .sin-menu .lateral { display: none; }
+  .sin-menu main { padding-left: 78px; }
+  .sin-menu .mostrar-menu { display: inline-flex; position: fixed; top: 28px; left: 18px; z-index: 5; padding: 9px 13px; font-size: 1.1rem; }
+}
+.aviso { position: fixed; z-index: 30; left: 50%; bottom: 90px; translate: -50% 0; background: var(--texto); color: var(--fondo);
   font-weight: 700; padding: 12px 20px; border-radius: 999px; font-size: .9rem; width: max-content; max-width: 92%; }
 
 @media (max-width: 860px) {
+  #ocultarMenu { display: none; }
   .marco { display: block; }
   .lateral { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between;
     border-right: 0; border-bottom: 1px solid var(--linea); padding: 12px 16px; }
@@ -91,7 +108,7 @@ main { padding: 28px clamp(16px, 3vw, 44px) 40px; min-width: 0; }
 }
 
 .tres { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0 12px; align-items: end; }
-.miembro { padding: 14px 16px; background: #0b0d17; }
+.miembro { padding: 14px 16px; background: var(--campo); }
 .miembro input { margin-top: 6px; }
 .miembro .boton { margin-top: 12px; }
 button.fila { color: inherit; font: inherit; cursor: pointer; text-align: left; }
