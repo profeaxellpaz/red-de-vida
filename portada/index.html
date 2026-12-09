@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="es-CR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07080f">
+  <title>Casa de Comunión — Iglesia cristiana en Siquirres</title>
+  <meta name="description" content="Iglesia Casa de Comunión. Sedes en San Isidro y San Martín de Siquirres, Limón, Costa Rica.">
+  <link rel="icon" href="logo-icc.svg?v=2">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root { --fondo: #07080f; --capa: #11131f; --linea: rgba(255,255,255,.09); --suave: #a8adc2;
+      --oro: #ffc43d; --rojo: #ff3d5a; --azul: #4d7cff; --verde: #2fd48f;
+      --degradado: linear-gradient(100deg, var(--oro), var(--rojo) 55%, var(--azul)); }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body { font-family: "Plus Jakarta Sans", system-ui, sans-serif; background: var(--fondo); color: #fff;
+      line-height: 1.6; overflow-x: hidden; }
+    a { color: inherit; text-decoration: none; }
+    :focus-visible { outline: 3px solid var(--oro); outline-offset: 3px; }
+
+    /* Menú flotante */
+    .barra { position: fixed; z-index: 10; top: 14px; left: 50%; translate: -50% 0; width: calc(100% - 32px);
+      display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px;
+      border-radius: 999px; background: rgba(13,15,26,.65); border: 1px solid var(--linea);
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+    .marca { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -.02em; }
+    .marca img { height: 46px; }
+    nav { display: flex; align-items: center; gap: 4px; }
+    nav a { padding: 9px 14px; border-radius: 999px; font-size: .88rem; font-weight: 500; color: var(--suave); }
+    nav a:hover { color: #fff; background: var(--linea); }
+    nav a.destacado { background: #fff; color: var(--fondo); font-weight: 800; }
+    .menu { display: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--linea);
+      color: #fff; font-size: 1.2rem; cursor: pointer; }
+
+    /* Portada */
+    .portada { position: relative; min-height: 100svh; display: flex; align-items: flex-end; overflow: hidden; }
+    .fotos img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0;
+      scale: 1.08; transition: opacity 1.4s, scale 7s ease-out; }
+    .fotos img.visible { opacity: 1; scale: 1; }
+    .portada::after { content: ""; position: absolute; inset: 0;
+      background: linear-gradient(180deg, rgba(7,8,15,.55), rgba(7,8,15,.35) 35%, var(--fondo) 96%); }
+    .contenido { width: 94%; margin: 0 auto; }
+    .portada .contenido { position: relative; z-index: 1; padding: 120px 0 56px; }
+    .etiqueta { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px;
+      background: rgba(255,255,255,.1); border: 1px solid var(--linea); font-size: .8rem; font-weight: 700; }
+    .etiqueta::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--verde); }
+    h1 { font-size: clamp(2.7rem, 9vw, 6.5rem); line-height: .98; letter-spacing: -.045em; font-weight: 800; margin: 20px 0; }
+    .color { background: var(--degradado); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .entrada { max-width: 520px; color: #dde0ec; font-size: 1.1rem; margin-bottom: 28px; }
+    .acciones { display: flex; flex-wrap: wrap; gap: 12px; }
+    .boton { display: inline-flex; align-items: center; gap: 10px; padding: 15px 26px; border-radius: 999px;
+      font-weight: 800; font-size: .95rem; transition: translate .2s; }
+    .boton:hover { translate: 0 -3px; }
+    .lleno { background: var(--degradado); }
+    .borde { border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.06); }
+
+    /* Cinta */
+    .cinta { overflow: hidden; background: var(--degradado); padding: 14px 0; rotate: -1.2deg; scale: 1.02; }
+    .cinta div { display: flex; width: max-content; animation: correr 30s linear infinite; }
+    .cinta span { padding-right: 40px; font-weight: 800; text-transform: uppercase; white-space: nowrap; }
+    @keyframes correr { to { translate: -50% 0; } }
+
+    /* Secciones */
+    section { padding: 96px 0 0; scroll-margin-top: 20px; }
+    .antetitulo { color: var(--oro); font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .18em; }
+    h2 { font-size: clamp(2rem, 5vw, 3.3rem); line-height: 1.08; letter-spacing: -.035em; margin: 8px 0 32px; max-width: 700px; }
+    h3 { font-size: 1.4rem; letter-spacing: -.02em; margin-bottom: 6px; }
+    p.texto { color: var(--suave); }
+
+    .mosaico { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; }
+    .pieza { grid-column: span 2; position: relative; overflow: hidden; padding: 28px; border-radius: 28px;
+      background: var(--capa); border: 1px solid var(--linea); transition: translate .25s, border-color .25s; }
+    .pieza:hover { translate: 0 -4px; border-color: rgba(255,255,255,.25); }
+    .ancha { grid-column: span 4; }
+    .mitad { grid-column: span 3; }
+    .foto { min-height: 380px; display: flex; flex-direction: column; justify-content: flex-end;
+      background: linear-gradient(180deg, transparent 30%, rgba(7,8,15,.95)), url(foto3.webp) center/cover; }
+    .luz::before { content: ""; position: absolute; width: 220px; height: 220px; right: -70px; top: -70px;
+      border-radius: 50%; background: var(--tono); filter: blur(60px); opacity: .55; }
+    .pieza > * { position: relative; }
+    .icono { font-size: 2rem; display: block; margin-bottom: 48px; }
+    blockquote { max-width: 900px; margin: 0 0 32px; padding-left: 20px; border-left: 4px solid var(--oro);
+      font-size: clamp(1.1rem, 2vw, 1.5rem); }
+    cite { display: block; margin-top: 12px; font-size: .85rem; font-style: normal; color: var(--suave); }
+    .hora { font-size: clamp(1.8rem, 4vw, 3rem); font-weight: 800; }
+    .boton { overflow-wrap: anywhere; }
+    .pronto { display: inline-block; margin-top: 18px; padding: 5px 12px; border-radius: 999px;
+      border: 1px solid var(--linea); color: var(--suave); font-size: .75rem; font-weight: 700; }
+
+    .red { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; justify-content: space-between;
+      padding: 48px 32px; border-radius: 32px; background: var(--degradado); }
+    .red h2 { margin: 0; }
+    .red .boton { background: #fff; color: var(--fondo); }
+
+    footer { margin-top: 96px; border-top: 1px solid var(--linea); padding: 48px 0 32px; }
+    .pie { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; justify-content: space-between; }
+    .pie img { height: 96px; }
+    footer small { display: block; margin-top: 32px; color: var(--suave); }
+
+    .js .aparece { opacity: 0; transform: translateY(30px); transition: opacity .7s, transform .7s; }
+    .js .aparece.vista { opacity: 1; transform: none; }
+
+    @media (min-width: 1300px) {
+      body { font-size: 1.1rem; }
+      h1 { font-size: clamp(6rem, 7.5vw, 10rem); }
+      h2 { font-size: 4rem; max-width: 1000px; }
+      .entrada { max-width: 680px; font-size: 1.35rem; }
+      .foto { min-height: 520px; }
+    }
+    @media (max-width: 800px) {
+      .menu { display: block; }
+      nav { display: none; position: absolute; top: calc(100% + 8px); left: 0; right: 0; flex-direction: column;
+        align-items: stretch; padding: 12px; border-radius: 24px; background: #11131f; border: 1px solid var(--linea); }
+      .barra.abierta nav { display: flex; }
+      .pieza, .ancha, .mitad { grid-column: 1 / -1; }
+      .icono { margin-bottom: 20px; }
+      section { padding-top: 72px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .cinta div { animation: none; }
+      .js .aparece, .fotos img { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="barra">
+    <a class="marca" href="#inicio"><img src="logo-icc.svg?v=2" alt="">Casa de Comunión</a>
+    <button class="menu" aria-label="Abrir menú" aria-expanded="false">☰</button>
+    <nav aria-label="Secciones">
+      <a href="#nosotros">Nosotros</a>
+      <a href="#grupos">Grupos</a>
+      <a href="#actividades">Actividades</a>
+      <a href="#agenda">Agenda</a>
+      <a href="#sedes">Sedes</a>
+      <a class="destacado" href="/red-de-vida/">Red de Vida</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="portada" id="inicio">
+      <div class="fotos">
+        <img class="visible" src="foto1.webp" alt="Congregación escuchando la predicación">
+        <img src="foto2.jpg" alt="Predicación desde el púlpito">
+        <img src="foto3.webp" alt="Reunión en el templo">
+      </div>
+      <div class="contenido">
+        <span class="etiqueta">Siquirres, Limón · Costa Rica</span>
+        <h1>Hay un lugar<br><span class="color">para usted.</span></h1>
+        <p class="entrada">Somos Casa de Comunión, una iglesia cristiana donde se vive en familia. Venga tal como es.</p>
+        <div class="acciones">
+          <a class="boton lleno" href="#sedes">Visítenos</a>
+          <a class="boton borde" href="#grupos">Únase a un grupo</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="cinta" aria-hidden="true"><div>
+      <span>Todos tenemos un maravilloso propósito que cumplir ✦</span>
+      <span>Todos tenemos un maravilloso propósito que cumplir ✦</span>
+      <span>Todos tenemos un maravilloso propósito que cumplir ✦</span>
+      <span>Todos tenemos un maravilloso propósito que cumplir ✦</span>
+    </div></div>
+
+    <section id="nosotros" class="contenido aparece">
+      <p class="antetitulo">Quiénes somos</p>
+      <h2>Una iglesia que se siente como <span class="color">hogar</span>.</h2>
+      <blockquote>
+        «Y perseverando unánimes cada día en el templo, y partiendo el pan en las casas, comían juntos con alegría y con sencillez de corazón, alabando a Dios, y teniendo gracia con todo el pueblo. Y el Señor añadía cada día a la iglesia los que habían de ser salvos.»
+        <cite>Hechos 2:46-47 · Reina-Valera 1909</cite>
+      </blockquote>
+      <div class="mosaico">
+        <article class="pieza mitad luz" style="--tono: var(--rojo)">
+          <h3>Misión</h3>
+          <p class="texto">Perseverar unidos en el templo y en las casas, compartiendo la fe como familia para que más personas conozcan a Cristo.</p>
+        </article>
+        <article class="pieza mitad luz" style="--tono: var(--azul)">
+          <h3>Visión</h3>
+          <p class="texto">Ser una iglesia que vive en comunión, con un hogar abierto en cada comunidad y que crece cada día.</p>
+        </article>
+        <article class="pieza  luz" style="--tono: var(--oro)">
+          <h3>Unidad</h3>
+          <p class="texto">Perseveramos unánimes.</p>
+        </article>
+        <article class="pieza  luz" style="--tono: var(--verde)">
+          <h3>Comunión</h3>
+          <p class="texto">Compartimos la mesa en las casas.</p>
+        </article>
+        <article class="pieza  luz" style="--tono: var(--rojo)">
+          <h3>Alegría y sencillez</h3>
+          <p class="texto">Vivimos la fe con corazón sincero.</p>
+        </article>
+        <article class="pieza mitad luz" style="--tono: var(--azul)">
+          <h3>Adoración</h3>
+          <p class="texto">Alabamos a Dios en todo tiempo.</p>
+        </article>
+        <article class="pieza mitad luz" style="--tono: var(--oro)">
+          <h3>Testimonio</h3>
+          <p class="texto">Servimos con gracia a nuestra comunidad.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="grupos" class="contenido aparece">
+      <p class="antetitulo">Grupos</p>
+      <h2>La vida es mejor en comunión.</h2>
+      <div class="mosaico">
+        <article class="pieza ancha foto">
+          <h3>Casas de Comunión</h3>
+          <p class="texto">Reuniones semanales en hogares, con un guía que le acompaña.</p>
+        </article>
+        <article class="pieza luz" style="--tono: var(--rojo)">
+          <span class="icono">🎣</span><h3>Pescas</h3>
+          <p class="texto">Reuniones especiales para invitar a otras personas.</p>
+        </article>
+        <article class="pieza luz" style="--tono: var(--verde); grid-column: 1 / -1">
+          <span class="icono">🌿</span><h3>Salidas en grupo</h3>
+          <p class="texto">Compartimos también fuera del templo.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="actividades" class="contenido aparece">
+      <p class="antetitulo">Actividades</p>
+      <h2>Hay algo para cada quien.</h2>
+      <div class="mosaico">
+        <article class="pieza luz" style="--tono: var(--rojo)">
+          <span class="icono">⛪</span><h3>Celebraciones Generales</h3>
+          <p class="texto">Toda la iglesia reunida.</p>
+        </article>
+        <article class="pieza luz" style="--tono: var(--oro)">
+          <span class="icono">🎪</span><h3>Ferias Familiares</h3>
+          <p class="texto">Un día para compartir en familia.</p>
+        </article>
+        <article class="pieza luz" style="--tono: var(--rojo)">
+          <span class="icono">🌷</span><h3>Red de Mujeres</h3>
+          <p class="texto">Encuentros para mujeres.</p>
+        </article>
+        <article class="pieza luz" style="--tono: var(--azul)">
+          <span class="icono">⚡</span><h3>Red de Jóvenes</h3>
+          <p class="texto">El espacio de la juventud.</p>
+        </article>
+        <article class="pieza luz" style="--tono: var(--verde)">
+          <span class="icono">💪</span><h3>Dunámis</h3>
+          <p class="texto">Reuniones de hombres.</p>
+        </article>
+        <article class="pieza luz" style="--tono: var(--oro)">
+          <span class="icono">🎨</span><h3>Renovarte</h3>
+          <p class="texto">Un retiro espiritual para renovarse.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="agenda" class="contenido aparece">
+      <p class="antetitulo">Agenda</p>
+      <h2>Celebraciones Generales.</h2>
+      <div class="mosaico">
+        <article class="pieza mitad luz" style="--tono: var(--rojo)">
+          <h3>Domingos</h3>
+          <p class="hora color">9:50 – 11:45 a. m.</p>
+        </article>
+        <article class="pieza mitad luz" style="--tono: var(--azul)">
+          <h3>Jueves</h3>
+          <p class="hora color">7:00 – 9:00 p. m.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="sedes" class="contenido aparece">
+      <p class="antetitulo">Nuestras sedes</p>
+      <h2>Le esperamos.</h2>
+      <div class="mosaico">
+        <article class="pieza mitad luz" style="--tono: var(--azul)">
+          <span class="icono">📍</span><h3>San Isidro</h3>
+          <p class="texto">San Isidro, Siquirres, Limón, Costa Rica</p>
+        </article>
+        <article class="pieza mitad luz" style="--tono: var(--rojo)">
+          <span class="icono">📍</span><h3>San Martín</h3>
+          <p class="texto">San Martín, Siquirres, Limón, Costa Rica</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="contenido aparece">
+      <div class="red">
+        <div>
+          <p>Departamento de la iglesia</p>
+          <h2>Red de Vida</h2>
+        </div>
+        <a class="boton" href="/red-de-vida/">Entrar</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="contenido">
+      <div class="pie">
+        <img src="logo-icc.svg?v=2" alt="Logo de la Iglesia Casa de Comunión">
+        <a class="boton borde" href="mailto:iglesiacasacomunion01@gmail.com">iglesiacasacomunion01@gmail.com</a>
+        <a class="boton borde" href="https://www.facebook.com/Soyicc" target="_blank" rel="noopener">Síganos en Facebook</a>
+      </div>
+      <small>Iglesia Casa de Comunión · Siquirres, Limón, Costa Rica</small>
+    </div>
+  </footer>
+
+  <script>
+    document.documentElement.classList.add('js');
+
+    const barra = document.querySelector('.barra');
+    const boton = barra.querySelector('.menu');
+    const menu = (abrir) => { barra.classList.toggle('abierta', abrir); boton.setAttribute('aria-expanded', abrir); };
+    boton.onclick = () => menu(!barra.classList.contains('abierta'));
+    barra.querySelectorAll('nav a').forEach((a) => a.addEventListener('click', () => menu(false)));
+
+    const fotos = document.querySelectorAll('.fotos img');
+    let n = 0;
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setInterval(() => {
+        fotos[n].classList.remove('visible');
+        n = (n + 1) % fotos.length;
+        fotos[n].classList.add('visible');
+      }, 6000);
+    }
+
+    const ver = new IntersectionObserver((lista) => lista.forEach((e) => {
+      if (e.isIntersecting) { e.target.classList.add('vista'); ver.unobserve(e.target); }
+    }), { threshold: 0.1 });
+    document.querySelectorAll('.aparece').forEach((el) => ver.observe(el));
+  </script>
+</body>
+</html>

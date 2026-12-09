@@ -96,7 +96,7 @@
           <div class="flex-between mt">
             <div><b style="font-size:1.05rem">${esc(prox.nombre)}</b>
             <div class="muted">${fmtFechaISO(prox.fecha)} · ${fmt12h(prox.horaEntrada)} – ${fmt12h(prox.horaSalida)}</div></div>
-            <span class="btn sm">Pasar lista →</span>
+            <span class="btn sm">Pasar lista</span>
           </div>
         </div>`;
     }
@@ -196,7 +196,7 @@
     });
 
     main.innerHTML = `
-      <button class="btn sm ghost" data-volver style="margin-bottom:10px">← Eventos</button>
+      <button class="btn sm ghost" data-volver style="margin-bottom:10px">Eventos</button>
       <div class="card">
         <b style="font-size:1.1rem">${esc(ev.nombre)}</b>
         <div class="muted">${fmtFechaISO(ev.fecha)}</div>
