@@ -96,6 +96,21 @@ async function atender(request, env, avisar) {
   const token = (request.headers.get('cookie') || '').match(/(?:^|; )sesion=([^;]+)/)?.[1];
 
   // ---------- Sin sesión ----------
+  // Cola de correos: la consulta el script de Google con la clave compartida
+  if (recurso === 'cola' && m === 'POST') {
+    const hora = new Date().toISOString().slice(0, 13);
+    const { n } = await db.prepare("SELECT COUNT(*) AS n FROM envios WHERE clave LIKE 'fallo:%' AND fecha = ?").bind(hora).first();
+    exigir(n < 10, 'Demasiados intentos. Espere una hora.', 429);
+    if (!env.CORREO_CLAVE || b.clave !== env.CORREO_CLAVE) {
+      await db.prepare('INSERT INTO envios (clave, fecha) VALUES (?, ?)').bind('fallo:' + uid(), hora).run();
+      throw new Fallo(403, 'Clave incorrecta.');
+    }
+    const enviados = Array.isArray(b.enviados) ? b.enviados.slice(0, 100) : [];
+    if (enviados.length) await db.batch(enviados.map((x) => db.prepare('DELETE FROM cola_correos WHERE id = ?').bind(String(x))));
+    // Los avisos de más de tres días ya no se envían
+    await db.prepare('DELETE FROM cola_correos WHERE creado < ?').bind(Date.now() - 3 * 864e5).run();
+    return json({ correos: (await db.prepare('SELECT id, para, asunto, html FROM cola_correos ORDER BY creado LIMIT 40').all()).results });
+  }
   if (recurso === 'recordatorios' && m === 'POST') return json({ enviados: await recordatorios(env) });
   if (recurso === 'estado') {
     const { n } = await db.prepare('SELECT COUNT(*) AS n FROM usuarios').first();
@@ -154,7 +169,7 @@ async function atender(request, env, avisar) {
     exigir(u.rol === 'admin', 'Solo un administrador puede probar el correo.', 403);
     const ok = await enviar(env, [{ direcciones: [env.CORREO_AVISOS || BUZON], asunto: 'Prueba de avisos de Red de Vida',
       lineas: ['Los avisos de la plataforma ya funcionan.'] }]);
-    exigir(ok, 'No se pudo enviar. Revise que la clave sea igual en Google y en Cloudflare.', 400);
+    exigir(ok, 'El correo no está configurado en Cloudflare.', 400);
     return json({ ok: true });
   }
 

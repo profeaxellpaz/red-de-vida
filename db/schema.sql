@@ -44,3 +44,4 @@ CREATE TABLE IF NOT EXISTS registros (
   datos TEXT NOT NULL, enviado_por TEXT REFERENCES usuarios(id), fecha_entrega TEXT NOT NULL,
   fecha_recibido TEXT, recibido_por TEXT REFERENCES usuarios(id), UNIQUE (casa_id, anio, cuatri)
 );
+CREATE TABLE IF NOT EXISTS cola_correos (id TEXT PRIMARY KEY, para TEXT NOT NULL, asunto TEXT NOT NULL, html TEXT NOT NULL, creado INTEGER NOT NULL);

@@ -4,7 +4,7 @@ const ENLACE = 'https://www.casasdecomunion.org/red-de-vida/';
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export const hayCorreo = (env) => !!(env.CORREO_URL || env.CORREO_SIMULADO);
+export const hayCorreo = (env) => !!(env.CORREO_CLAVE || env.CORREO_SIMULADO);
 
 function plantilla(nombre, lineas) {
   return `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#1b1d29">
@@ -13,7 +13,7 @@ function plantilla(nombre, lineas) {
     <p style="color:#777;font-size:12px">Iglesia Casa de Comunión · Aviso automático, no responda este correo.</p></div>`;
 }
 
-// mensajes: [{ usuarios: [ids], direcciones: [correos], asunto, lineas: [texto] }]. Devuelve false si falló.
+// mensajes: [{ usuarios: [ids], direcciones: [correos], asunto, lineas: [texto] }]. Devuelve false si no hay correo configurado.
 export async function enviar(env, mensajes) {
   if (!hayCorreo(env)) return false;
   const correos = [];
@@ -26,15 +26,14 @@ export async function enviar(env, mensajes) {
     for (const [to, nombre] of destinos) correos.push({ to, subject: m.asunto, html: plantilla(nombre, m.lineas) });
   }
   if (!correos.length) return true;
-  if (!env.CORREO_URL) {
+  if (!env.CORREO_CLAVE) {
     correos.forEach((c) => console.log(`CORREO SIMULADO → ${c.to} | ${c.subject}`));
     return true;
   }
-  // CORREO_URL es la aplicación web de Google que envía desde el Gmail de Red de Vida (correo/Codigo.gs)
-  const r = await fetch(env.CORREO_URL, { method: 'POST', body: JSON.stringify({ clave: env.CORREO_CLAVE, correos }) });
-  const j = await r.json().catch(() => ({}));
-  if (!j.ok) console.error('No se pudo enviar el correo:', r.status, j.error);
-  return !!j.ok;
+  // Quedan en cola; el script de Google (correo/Codigo.gs) los recoge y los envía desde Gmail
+  await env.DB.batch(correos.map((c) => env.DB.prepare('INSERT INTO cola_correos (id, para, asunto, html, creado) VALUES (?,?,?,?,?)')
+    .bind(crypto.randomUUID(), c.to, c.subject, c.html, Date.now())));
+  return true;
 }
 
 // Se puede llamar muchas veces: la tabla "envios" impide repetir un recordatorio.

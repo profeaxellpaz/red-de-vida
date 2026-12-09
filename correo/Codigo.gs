@@ -1,21 +1,35 @@
 // Envía los avisos de Red de Vida desde el Gmail de la iglesia.
-// Se pega en script.google.com con la sesión de reddevidaicc@gmail.com.
-// En "Configuración del proyecto > Propiedades de la secuencia de comandos" crear CLAVE.
-function doPost(e) {
-  var datos = JSON.parse(e.postData.contents);
-  var clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
-  if (!clave || datos.clave !== clave) return responder({ ok: false, error: 'Clave incorrecta' });
-  datos.correos.forEach(function (c) {
-    MailApp.sendEmail({ to: c.to, subject: c.subject, htmlBody: c.html, name: 'Red de Vida' });
+// Cada 5 minutos pide a la plataforma los correos pendientes y los envía.
+// En "Configuración del proyecto > Propiedades de la secuencia de comandos" crear CLAVE
+// (la misma que CORREO_CLAVE en Cloudflare). Después ejecutar "activar" una sola vez.
+var COLA = 'https://www.casasdecomunion.org/api/cola';
+
+function enviarPendientes() {
+  var correos = pedir({}).correos || [];
+  var enviados = [];
+  correos.forEach(function (c) {
+    try {
+      MailApp.sendEmail({ to: c.para, subject: c.asunto, htmlBody: c.html, name: 'Red de Vida' });
+      enviados.push(c.id);
+    } catch (error) {
+      console.error(c.para + ': ' + error);
+    }
   });
-  return responder({ ok: true });
+  if (enviados.length) pedir({ enviados: enviados });
 }
 
-function responder(objeto) {
-  return ContentService.createTextOutput(JSON.stringify(objeto)).setMimeType(ContentService.MimeType.JSON);
+function pedir(datos) {
+  datos.clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
+  var r = UrlFetchApp.fetch(COLA, {
+    method: 'post', contentType: 'application/json', headers: { 'x-app': '1' },
+    payload: JSON.stringify(datos), muteHttpExceptions: true
+  });
+  if (r.getResponseCode() !== 200) throw new Error(r.getContentText());
+  return JSON.parse(r.getContentText());
 }
 
-// Ejecutar una vez para dar el permiso de enviar correos.
-function probar() {
-  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Prueba de Red de Vida', 'El envío de avisos funciona.');
+function activar() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('enviarPendientes').timeBased().everyMinutes(5).create();
+  enviarPendientes();
 }

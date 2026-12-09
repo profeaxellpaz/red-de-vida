@@ -434,7 +434,7 @@
           <span class="chip oro">${ROLES[u.rol]}</span>${u.activo ? '' : '<span class="chip rojo">Bloqueado</span>'}
           <button class="boton chico" data-editar="${u.id}">Editar</button></div>`).join('')}</div>`,
       (el) => {
-        alClic(el, 'probar', async () => { await api('probar-correo', 'POST', {}); aviso('Correo de prueba enviado'); });
+        alClic(el, 'probar', async () => { await api('probar-correo', 'POST', {}); aviso('Prueba en cola: llega en unos 5 minutos'); });
         alClic(el, 'nuevo', () => editar());
         alClic(el, 'editar', (id) => editar(usuarios.find((u) => u.id === id)));
       }];
