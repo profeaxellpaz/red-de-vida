@@ -153,6 +153,17 @@ async function atender(request, env, avisar) {
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
   if (recurso === 'yo') return json({ usuario: publico(u) });
+  if (recurso === 'notificaciones') {
+    if (m === 'GET') {
+      const filas = (await db.prepare('SELECT id, asunto, texto, vista, creado, leida FROM notificaciones WHERE usuario_id = ? ORDER BY creado DESC LIMIT 50').bind(u.id).all()).results;
+      const { n } = await db.prepare('SELECT COUNT(*) AS n FROM notificaciones WHERE usuario_id = ? AND leida = 0').bind(u.id).first();
+      return json({ notificaciones: filas, sinLeer: n });
+    }
+    // Sin id se marcan todas; siempre solo las propias
+    if (id) await db.prepare('UPDATE notificaciones SET leida = 1 WHERE usuario_id = ? AND id = ?').bind(u.id, id).run();
+    else await db.prepare('UPDATE notificaciones SET leida = 1 WHERE usuario_id = ?').bind(u.id).run();
+    return json({ ok: true });
+  }
   if (recurso === 'clave' && m === 'POST') {
     exigir((await derivar(String(b.actual ?? ''), u.sal)) === u.clave_hash, 'La contraseña actual no es correcta.');
     exigir(b.nueva !== b.actual, 'La nueva contraseña debe ser distinta.');
@@ -188,7 +199,7 @@ async function atender(request, env, avisar) {
       const nuevoId = uid();
       await db.prepare('INSERT INTO usuarios (id,nombre,correo,rol,clave_hash,sal,debe_cambiar) VALUES (?,?,?,?,?,?,1)')
         .bind(nuevoId, nombre, correo, b.rol, c.hash, c.sal).run();
-      avisar({ usuarios: [nuevoId], asunto: 'Su cuenta en Red de Vida', lineas: [
+      avisar({ usuarios: [nuevoId], vista: 'inicio', asunto: 'Su cuenta en Red de Vida', lineas: [
         `Se creó su cuenta. Ingrese con el correo ${correo}.`, 'La persona que la creó le entregará su contraseña temporal.'] });
     } else {
       const activo = b.activo ? 1 : 0;
@@ -241,7 +252,7 @@ async function atender(request, env, avisar) {
         .bind(...datos, uid()).run();
     }
     if (asignados.length) {
-      avisar({ usuarios: asignados, asunto: `Se le asignó ${nombre}`,
+      avisar({ usuarios: asignados, vista: 'casas', asunto: `Se le asignó ${nombre}`,
         lineas: [`Ahora tiene a cargo la Casa de Comunión ${nombre}.`] });
     }
     return json({ ok: true });
@@ -295,7 +306,7 @@ async function atender(request, env, avisar) {
     const casa = await db.prepare('SELECT nombre, encargado_id FROM casas WHERE id = ?').bind(b.casa_id).first();
     if (!previo) {
       const presentes = lista.filter((a) => a.estado === 'presente').length;
-      avisar({ usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], asunto: `Reporte recibido: ${casa.nombre}`,
+      avisar({ usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], vista: 'reportes', asunto: `Reporte recibido: ${casa.nombre}`,
         lineas: [`${u.nombre} envió el reporte del ${b.fecha}.`, `Presentes: ${presentes} de ${lista.length}. Visitas: ${visitas}.`] });
     }
     return json({ ok: true });
@@ -330,7 +341,7 @@ async function atender(request, env, avisar) {
         .bind(...datos, uid()).run();
     }
     if (guia && guia !== previa?.guia_id && guia !== u.id) {
-      avisar({ usuarios: [guia], asunto: 'Se le asignó una persona nueva',
+      avisar({ usuarios: [guia], vista: 'personas', asunto: 'Se le asignó una persona nueva',
         lineas: [`Se le asignó el seguimiento de ${nombre}.`, `Envíe su reporte antes del ${b.fecha_limite}.`] });
     }
     return json({ ok: true });
@@ -401,7 +412,7 @@ async function atender(request, env, avisar) {
       ...cambios
     ]);
     const periodo = `${['enero a abril', 'mayo a agosto', 'septiembre a diciembre'][cuatri]} ${anio}`;
-    avisar({ usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], asunto: `Registro de casa: ${casa.nombre}`,
+    avisar({ usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], vista: 'registro', asunto: `Registro de casa: ${casa.nombre}`,
       lineas: [`${u.nombre} ${previo ? 'actualizó' : 'entregó'} el registro de ${casa.nombre} (${periodo}).`,
         `Integrantes: ${datos.integrantes.length}.`] });
     return json({ ok: true });
@@ -433,7 +444,7 @@ async function atender(request, env, avisar) {
       .bind(uid(), casaId, texto(b.tipo, 20), titulo, f, texto(b.hora, 10), texto(b.lugar))));
     if (casaId) {
       const c = await db.prepare('SELECT nombre, guia_id, guia2_id FROM casas WHERE id = ?').bind(casaId).first();
-      avisar({ usuarios: [c.guia_id, c.guia2_id].filter((x) => x !== u.id), asunto: `Nueva actividad: ${titulo}`,
+      avisar({ usuarios: [c.guia_id, c.guia2_id].filter((x) => x !== u.id), vista: 'cronograma', asunto: `Nueva actividad: ${titulo}`,
         lineas: [`Se agregó al cronograma de ${c.nombre}: ${titulo}, ${b.fechas[0]} ${texto(b.hora, 10)}.`] });
     }
     return json({ ok: true });

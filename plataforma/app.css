@@ -82,11 +82,17 @@ main { padding: 28px clamp(16px, 3vw, 44px) 40px; min-width: 0; }
   background: var(--fondo); border-top: 1px solid var(--linea); }
 body:has(.modal:not([hidden])) { overflow: hidden; }
 .mostrar-menu { display: none; }
+.campana { position: relative; text-decoration: none; margin-left: auto; font-size: 1.25rem; padding: 6px 9px; border-radius: 999px; }
+.campana.activo { background: var(--tenue); }
+.campana b { position: absolute; top: -2px; right: -4px; min-width: 19px; padding: 0 5px; border-radius: 999px; background: var(--rojo);
+  color: #fff; font-size: .68rem; line-height: 19px; text-align: center; }
+.campana.flotante { display: none; }
 @media (min-width: 861px) {
   .sin-menu .marco { grid-template-columns: 1fr; }
   .sin-menu .lateral { display: none; }
   .sin-menu main { padding-left: 78px; }
   .sin-menu .mostrar-menu { display: inline-flex; position: fixed; top: 28px; left: 18px; z-index: 5; padding: 9px 13px; font-size: 1.1rem; }
+  .sin-menu .campana.flotante { display: inline-flex; position: fixed; top: 82px; left: 18px; z-index: 5; padding: 9px 13px; font-size: 1.1rem; }
 }
 .aviso { position: fixed; z-index: 30; left: 50%; bottom: 90px; translate: -50% 0; background: var(--texto); color: var(--fondo);
   font-weight: 700; padding: 12px 20px; border-radius: 999px; font-size: .9rem; width: max-content; max-width: 92%; }

@@ -107,20 +107,20 @@
   // ---------- Vistas ----------
   const VISTAS = {
     inicio: ['🏠', 'Inicio'], casas: ['🏘️', 'Casas'], registro: ['📋', 'Registro'], reportes: ['📝', 'Reportes'],
-    personas: ['🌱', 'Nuevas'], cronograma: ['🗓️', 'Cronograma'], usuarios: ['👥', 'Usuarios']
+    personas: ['🌱', 'Nuevas'], cronograma: ['🗓️', 'Cronograma'], usuarios: ['👥', 'Usuarios'], avisos: ['🔔', 'Notificaciones']
   };
   const vistaActual = () => { const v = location.hash.slice(1); return VISTAS[v] && (v !== 'usuarios' || yo.rol === 'admin') ? v : 'inicio'; };
 
   async function arrancar() {
     if (yo.debeCambiar) return pantallaCambio();
     $('#app').innerHTML = `<div class="marco"><aside class="lateral">
-      <div class="marca"><img src="/logo-icc.svg" alt="">Red de Vida</div>
-      <nav aria-label="Secciones">${Object.entries(VISTAS).filter(([k]) => k !== 'usuarios' || yo.rol === 'admin')
+      <div class="marca"><img src="/logo-icc.svg" alt="">Red de Vida<a class="campana" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a></div>
+      <nav aria-label="Secciones">${Object.entries(VISTAS).filter(([k]) => k !== 'avisos' && (k !== 'usuarios' || yo.rol === 'admin'))
         .map(([k, [i, t]]) => `<a href="#${k}"><span aria-hidden="true">${i}</span>${t}</a>`).join('')}</nav>
       <div class="cuenta"><span>${esc(yo.nombre)}<br><span class="suave">${ROLES[yo.rol]}</span><br></span>
         <button class="boton chico" id="tema"></button><button class="boton chico" id="ocultarMenu">⟨ Ocultar menú</button>
         <button class="boton chico" id="miClave">Contraseña</button><button class="boton chico" id="salir">Salir</button></div>
-      </aside><button class="boton mostrar-menu" id="mostrarMenu" aria-label="Mostrar menú" title="Mostrar menú">☰</button><main id="vista"></main></div>`;
+      </aside><button class="boton mostrar-menu" id="mostrarMenu" aria-label="Mostrar menú" title="Mostrar menú">☰</button><a class="boton campana flotante" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a><main id="vista"></main></div>`;
     aplicarTema(document.documentElement.dataset.tema);
     $('#tema').onclick = () => { const t = document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro'; preferencia('tema', t); aplicarTema(t); };
     $('#ocultarMenu').onclick = () => menuVisible(false);
@@ -133,11 +133,19 @@
     await pintar();
   }
 
+  const contar = (n) => $$('.campana b').forEach((b) => { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; });
+  async function revisarAvisos() {
+    if (!yo || yo.debeCambiar || document.hidden) return;
+    try { contar((await api('notificaciones')).sinLeer); } catch { /* se reintenta en la siguiente vuelta */ }
+  }
+  setInterval(revisarAvisos, 60000);
+
   let turno = 0;
   async function pintar() {
     if (!yo || !$('#vista')) return;
     const v = vistaActual(), mio = ++turno;
-    $$('.lateral nav a').forEach((a) => a.classList.toggle('activo', a.hash === '#' + v));
+    if (v !== 'avisos') revisarAvisos();
+    $$('.lateral nav a, .campana').forEach((a) => a.classList.toggle('activo', a.hash === '#' + v));
     try {
       const [html, enlazar] = await PINTORES[v]();
       if (mio !== turno || !$('#vista')) return;
@@ -177,6 +185,24 @@
   }
 
   const PINTORES = {
+    async avisos() {
+      const { notificaciones, sinLeer } = await api('notificaciones');
+      contar(sinLeer);
+      const cuando = (t) => new Date(t).toLocaleString('es-CR', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+      const html = cabeza('Notificaciones', sinLeer ? '<button class="boton" data-leidas="1">Marcar todas como leídas</button>' : '')
+        + (notificaciones.length ? `<div class="filas">${notificaciones.map((n) => `<button class="fila ${n.leida ? '' : 'elegida'}" data-nota="${esc(n.id)}">
+            <div><strong>${esc(n.asunto)}</strong><br><span class="suave">${esc(n.texto).replace(/\n/g, '<br>')}</span></div>
+            <span class="suave">${n.leida ? '' : '<span class="chip oro">Nueva</span> '}${cuando(n.creado)}</span></button>`).join('')}</div>`
+          : vacio('Todavía no tiene notificaciones.'));
+      return [html, (c) => {
+        alClic(c, 'leidas', async () => { await api('notificaciones', 'POST', {}); await pintar(); });
+        alClic(c, 'nota', async (id) => {
+          await api('notificaciones/' + id, 'POST', {});
+          const destino = notificaciones.find((n) => n.id === id).vista;
+          if (VISTAS[destino]) location.hash = destino;
+        });
+      }];
+    },
     async inicio() {
       const [casas, personas, reportes] = await Promise.all([api('casas'), api('personas'), api('reportes')]);
       const semana = mas(iso(), -6);

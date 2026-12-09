@@ -13,8 +13,24 @@ function plantilla(nombre, lineas) {
     <p style="color:#777;font-size:12px">Iglesia Casa de Comunión · Aviso automático, no responda este correo.</p></div>`;
 }
 
-// mensajes: [{ usuarios: [ids], direcciones: [correos], asunto, lineas: [texto] }]. Devuelve false si no hay correo configurado.
+// Notificaciones dentro de la plataforma. Los avisos con copia al equipo también los ven admin, pastores y secretaría.
+async function anotar(env, mensajes) {
+  const filas = [];
+  for (const m of mensajes) {
+    const ids = new Set((m.usuarios || []).filter(Boolean));
+    if (m.direcciones?.length) {
+      const equipo = (await env.DB.prepare("SELECT id FROM usuarios WHERE activo = 1 AND rol IN ('admin','pastor','gestor')").all()).results;
+      equipo.forEach((u) => ids.add(u.id));
+    }
+    for (const id of ids) filas.push(env.DB.prepare('INSERT INTO notificaciones (id, usuario_id, asunto, texto, vista, creado) VALUES (?,?,?,?,?,?)')
+      .bind(crypto.randomUUID(), id, m.asunto, m.lineas.join('\n'), m.vista || 'inicio', Date.now()));
+  }
+  if (filas.length) await env.DB.batch(filas);
+}
+
+// mensajes: [{ usuarios: [ids], direcciones: [correos], asunto, lineas: [texto], vista }]. Devuelve false si no hay correo configurado.
 export async function enviar(env, mensajes) {
+  await anotar(env, mensajes);
   if (!hayCorreo(env)) return false;
   const correos = [];
   for (const m of mensajes) {
@@ -38,7 +54,6 @@ export async function enviar(env, mensajes) {
 
 // Se puede llamar muchas veces: la tabla "envios" impide repetir un recordatorio.
 export async function recordatorios(env) {
-  if (!hayCorreo(env)) return 0;
   const db = env.DB;
   const ahora = new Date(Date.now() - 6 * 36e5); // hora de Costa Rica (UTC-6)
   const dia = (n) => new Date(ahora.getTime() + n * 864e5).toISOString().slice(0, 10);
@@ -49,7 +64,7 @@ export async function recordatorios(env) {
   const casas = (await db.prepare(`SELECT * FROM casas c WHERE activa = 1 AND dia = ?1 AND NOT EXISTS
     (SELECT 1 FROM reportes r WHERE r.casa_id = c.id AND r.fecha >= ?2)`).bind(ayer, dia(-6)).all()).results;
   for (const c of casas) {
-    pendientes.push({ clave: `reporte:${c.id}:${dia(-1)}`, usuarios: [c.guia_id, c.guia2_id],
+    pendientes.push({ vista: 'reportes', clave: `reporte:${c.id}:${dia(-1)}`, usuarios: [c.guia_id, c.guia2_id],
       asunto: `Falta el reporte de ${c.nombre}`,
       lineas: [`Todavía no se ha enviado el reporte de ${c.nombre} de esta semana.`] });
   }
@@ -59,7 +74,7 @@ export async function recordatorios(env) {
     AND fecha_limite <= ?`).bind(dia(3)).all()).results;
   for (const p of personas) {
     const vencido = p.fecha_limite < dia(0);
-    pendientes.push({ clave: `seguimiento:${p.id}:${p.fecha_limite}:${vencido ? 'vencido' : 'pronto'}`, usuarios: [p.guia_id],
+    pendientes.push({ vista: 'personas', clave: `seguimiento:${p.id}:${p.fecha_limite}:${vencido ? 'vencido' : 'pronto'}`, usuarios: [p.guia_id],
       asunto: vencido ? `Seguimiento vencido: ${p.nombre}` : `Seguimiento por vencer: ${p.nombre}`,
       lineas: [`El reporte de seguimiento de ${p.nombre} ${vencido ? 'venció' : 'vence'} el ${p.fecha_limite}.`] });
   }
@@ -74,7 +89,7 @@ export async function recordatorios(env) {
     const sin = (await db.prepare(`SELECT * FROM casas c WHERE activa = 1 AND NOT EXISTS
       (SELECT 1 FROM registros r WHERE r.casa_id = c.id AND r.anio = ?1 AND r.cuatri = ?2)`).bind(Math.floor(p / 3), p % 3).all()).results;
     for (const c of sin) {
-      pendientes.push({ clave: `registro:${c.id}:${p}:${nivel}`, usuarios: [c.guia_id, c.guia2_id], asunto: `${asunto}: ${c.nombre}`,
+      pendientes.push({ vista: 'registro', clave: `registro:${c.id}:${p}:${nivel}`, usuarios: [c.guia_id, c.guia2_id], asunto: `${asunto}: ${c.nombre}`,
         lineas: [`Llene el Registro de Casa de Comunión de ${c.nombre} en la sección Registro.`] });
     }
   }
@@ -84,9 +99,6 @@ export async function recordatorios(env) {
     const r = await db.prepare('INSERT OR IGNORE INTO envios (clave, fecha) VALUES (?, ?)').bind(m.clave, dia(0)).run();
     if (r.meta.changes) nuevos.push(m);
   }
-  if (nuevos.length && !(await enviar(env, nuevos))) {
-    for (const m of nuevos) await db.prepare('DELETE FROM envios WHERE clave = ?').bind(m.clave).run();
-    return 0;
-  }
+  if (nuevos.length) await enviar(env, nuevos);
   return nuevos.length;
 }

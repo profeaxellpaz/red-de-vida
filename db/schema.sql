@@ -45,3 +45,5 @@ CREATE TABLE IF NOT EXISTS registros (
   fecha_recibido TEXT, recibido_por TEXT REFERENCES usuarios(id), UNIQUE (casa_id, anio, cuatri)
 );
 CREATE TABLE IF NOT EXISTS cola_correos (id TEXT PRIMARY KEY, para TEXT NOT NULL, asunto TEXT NOT NULL, html TEXT NOT NULL, creado INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS notificaciones (id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, asunto TEXT NOT NULL, texto TEXT NOT NULL, vista TEXT NOT NULL, creado INTEGER NOT NULL, leida INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS notificaciones_usuario ON notificaciones (usuario_id, creado);
