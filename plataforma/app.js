@@ -109,13 +109,15 @@
     inicio: ['🏠', 'Inicio'], casas: ['🏘️', 'Casas'], registro: ['📋', 'Registro'], reportes: ['📝', 'Reportes'],
     personas: ['🌱', 'Nuevas'], cronograma: ['🗓️', 'Cronograma'], usuarios: ['👥', 'Usuarios'], avisos: ['🔔', 'Notificaciones']
   };
-  const vistaActual = () => { const v = location.hash.slice(1); return VISTAS[v] && (v !== 'usuarios' || yo.rol === 'admin') ? v : 'inicio'; };
+  // Qué secciones ve cada rol. Los permisos sobre los datos los decide el servidor.
+  const permitida = (v) => (v === 'usuarios' ? yo.rol === 'admin' : v === 'casas' ? yo.rol !== 'guia' : true);
+  const vistaActual = () => { const v = location.hash.slice(1); return VISTAS[v] && permitida(v) ? v : 'inicio'; };
 
   async function arrancar() {
     if (yo.debeCambiar) return pantallaCambio();
     $('#app').innerHTML = `<div class="marco"><aside class="lateral">
       <div class="marca"><img src="/logo-icc.svg" alt="">Red de Vida<a class="campana" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a></div>
-      <nav aria-label="Secciones">${Object.entries(VISTAS).filter(([k]) => k !== 'avisos' && (k !== 'usuarios' || yo.rol === 'admin'))
+      <nav aria-label="Secciones">${Object.entries(VISTAS).filter(([k]) => k !== 'avisos' && permitida(k))
         .map(([k, [i, t]]) => `<a href="#${k}"><span aria-hidden="true">${i}</span>${t}</a>`).join('')}</nav>
       <div class="cuenta"><span>${esc(yo.nombre)}<br><span class="suave">${ROLES[yo.rol]}</span><br></span>
         <button class="boton chico" id="tema"></button><button class="boton chico" id="ocultarMenu">⟨ Ocultar menú</button>
@@ -199,7 +201,7 @@
         alClic(c, 'nota', async (id) => {
           await api('notificaciones/' + id, 'POST', {});
           const destino = notificaciones.find((n) => n.id === id).vista;
-          if (VISTAS[destino]) location.hash = destino;
+          if (VISTAS[destino]) location.hash = permitida(destino) ? destino : 'registro';
         });
       }];
     },
@@ -347,7 +349,7 @@
               `<button type="button" data-e="${e}" aria-pressed="${marcas[i.id]?.estado === e}">${t}</button>`).join('')}</div>
             <input data-motivo placeholder="Motivo de la ausencia" aria-label="Motivo" value="${esc(marcas[i.id]?.motivo)}"
               ${['ausente', 'justificado'].includes(marcas[i.id]?.estado) ? '' : 'hidden'}></div>`).join('')
-            || vacio('Agregue integrantes en la sección Casas.')}</div>
+            || vacio(`Agregue integrantes en la sección ${permitida('casas') ? 'Casas' : 'Registro'}.`)}</div>
           <div class="dos"><div>${campo('ofrenda', 'Ofrenda (Corbán) en colones', r.ofrenda ?? '', 'type="number" min="0" step="1" inputmode="numeric"')}</div>
           <div>${campo('visitas', 'Cantidad de visitas', r.visitas ?? '', 'type="number" min="0" step="1" inputmode="numeric"')}</div></div>
           ${campo('tema', 'Tema compartido', r.tema)}${area('observaciones', 'Observaciones', r.observaciones)}

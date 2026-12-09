@@ -65,6 +65,30 @@ async function exigirPersona(db, u, id) {
   exigir(p, 'No tiene acceso a esa persona.', 403);
   return p;
 }
+// Fecha y cuatrimestre en hora de Costa Rica (UTC-6)
+const hoyCR = (dias = 0) => new Date(Date.now() - 6 * 36e5 + dias * 864e5).toISOString().slice(0, 10);
+const periodoActual = () => Number(hoyCR().slice(0, 4)) * 3 + Math.floor((Number(hoyCR().slice(5, 7)) - 1) / 4);
+
+// Quien se suma a una casa con el registro del cuatrimestre ya entregado entra como persona nueva
+async function altaAMitad(db, env, u, casa, gente, avisar) {
+  const guia = casa.guia_id || casa.guia2_id;
+  const guia2 = casa.guia_id && casa.guia2_id !== casa.guia_id ? casa.guia2_id : null;
+  const limite = hoyCR(30);
+  const nuevas = [];
+  for (const p of gente) {
+    // Si ya está en seguimiento con estos guías, no se repite
+    const ya = await db.prepare("SELECT 1 FROM personas WHERE lower(nombre) = lower(?) AND estado = 'seguimiento' AND guia_id IS ?").bind(p.nombre, guia).first();
+    if (ya) continue;
+    await db.prepare('INSERT INTO personas (id,nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,guia2_id,fecha_limite,estado) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .bind(uid(), p.nombre, p.telefono, '', `Se sumó a ${casa.nombre}`, hoyCR(), guia, guia2, limite, 'seguimiento').run();
+    nuevas.push(p.nombre);
+  }
+  if (!nuevas.length) return;
+  avisar({ usuarios: [casa.guia_id, casa.guia2_id, casa.encargado_id].filter((x) => x !== u.id), direcciones: [env.CORREO_AVISOS || BUZON], vista: 'personas',
+    asunto: `Persona nueva en ${casa.nombre}`,
+    lineas: [`${u.nombre} agregó a ${nuevas.join(', ')} a mitad de cuatrimestre.`, `El reporte de seguimiento debe enviarse antes del ${limite}.`] });
+}
+
 async function usuarioActivo(db, id) {
   if (!id) return null;
   const u = await db.prepare('SELECT id FROM usuarios WHERE id = ? AND activo = 1').bind(id).first();
@@ -228,11 +252,15 @@ async function atender(request, env, avisar) {
       return json((await db.prepare('SELECT * FROM integrantes WHERE casa_id = ? AND activo = 1 ORDER BY nombre').bind(id).all()).results);
     }
     if (m === 'POST' && sub === 'integrantes') {
-      await exigirCasa(db, u, id);
+      const casa = await exigirCasa(db, u, id);
       const nombre = texto(b.nombre);
       exigir(nombre, 'Escriba el nombre.');
       await db.prepare('INSERT INTO integrantes (id,casa_id,nombre,telefono) VALUES (?,?,?,?)')
         .bind(uid(), id, nombre, texto(b.telefono, 30)).run();
+      const ahora = periodoActual();
+      if (await db.prepare('SELECT 1 FROM registros WHERE casa_id = ? AND anio = ? AND cuatri = ?').bind(id, Math.floor(ahora / 3), ahora % 3).first()) {
+        await altaAMitad(db, env, u, casa, [{ nombre, telefono: texto(b.telefono, 30) }], avisar);
+      }
       return json({ ok: true });
     }
     exigir(todo, 'No tiene permiso para modificar casas.', 403);
@@ -426,6 +454,9 @@ async function atender(request, env, avisar) {
         .bind(previo?.id || uid(), casa.id, anio, cuatri, JSON.stringify(datos), u.id, hoy),
       ...cambios
     ]);
+    if (previo && anio * 3 + cuatri === periodoActual()) {
+      await altaAMitad(db, env, u, casa, datos.integrantes.filter((i) => !ids.has(i.id)), avisar);
+    }
     const periodo = `${['enero a abril', 'mayo a agosto', 'septiembre a diciembre'][cuatri]} ${anio}`;
     avisar({ usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], vista: 'registro', asunto: `Registro de casa: ${casa.nombre}`,
       lineas: [`${u.nombre} ${previo ? 'actualizó' : 'entregó'} el registro de ${casa.nombre} (${periodo}).`,
