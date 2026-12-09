@@ -429,11 +429,12 @@
           `type="password" minlength="8" autocomplete="new-password" ${u.id ? '' : 'required'}`)
         + (u.id ? lista('activo', 'Acceso', [['1', 'Activo'], ['0', 'Bloqueado']], String(u.activo)) : ''),
         (d) => api(u.id ? 'usuarios/' + u.id : 'usuarios', 'POST', { ...d, activo: d.activo !== '0' }));
-      return [`${cabeza('Usuarios', '<button class="boton lleno" data-nuevo="1">Nuevo usuario</button>')}
+      return [`${cabeza('Usuarios', '<button class="boton" data-probar="1">Probar correo</button><button class="boton lleno" data-nuevo="1">Nuevo usuario</button>')}
         <div class="filas">${usuarios.map((u) => `<div class="fila"><div><b>${esc(u.nombre)}</b><div class="suave">${esc(u.correo)}</div></div>
           <span class="chip oro">${ROLES[u.rol]}</span>${u.activo ? '' : '<span class="chip rojo">Bloqueado</span>'}
           <button class="boton chico" data-editar="${u.id}">Editar</button></div>`).join('')}</div>`,
       (el) => {
+        alClic(el, 'probar', async () => { await api('probar-correo', 'POST', {}); aviso('Correo de prueba enviado'); });
         alClic(el, 'nuevo', () => editar());
         alClic(el, 'editar', (id) => editar(usuarios.find((u) => u.id === id)));
       }];

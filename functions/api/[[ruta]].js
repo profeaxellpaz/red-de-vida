@@ -150,6 +150,14 @@ async function atender(request, env, avisar) {
   }
   exigir(!u.debe_cambiar, 'Primero cambie su contraseña temporal.', 403);
 
+  if (recurso === 'probar-correo' && m === 'POST') {
+    exigir(u.rol === 'admin', 'Solo un administrador puede probar el correo.', 403);
+    const ok = await enviar(env, [{ direcciones: [env.CORREO_AVISOS || BUZON], asunto: 'Prueba de avisos de Red de Vida',
+      lineas: ['Los avisos de la plataforma ya funcionan.'] }]);
+    exigir(ok, 'No se pudo enviar. Revise que la clave sea igual en Google y en Cloudflare.', 502);
+    return json({ ok: true });
+  }
+
   // ---------- Usuarios (solo administradores) ----------
   if (recurso === 'usuarios') {
     exigir(u.rol === 'admin', 'Solo un administrador puede gestionar usuarios.', 403);
