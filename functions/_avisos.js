@@ -1,0 +1,78 @@
+// Avisos de Red de Vida. Hoy salen por correo (Gmail); WhatsApp se agregaría en enviar().
+export const BUZON = 'reddevidaicc@gmail.com';
+const ENLACE = 'https://www.casasdecomunion.org/red-de-vida/';
+const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+export const hayCorreo = (env) => !!(env.CORREO_URL || env.CORREO_SIMULADO);
+
+function plantilla(nombre, lineas) {
+  return `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#1b1d29">
+    <h2 style="color:#e0334d">Red de Vida</h2><p>Hola ${esc(nombre)}:</p>${lineas.map((l) => `<p>${esc(l)}</p>`).join('')}
+    <p><a href="${ENLACE}" style="background:#e0334d;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none">Abrir Red de Vida</a></p>
+    <p style="color:#777;font-size:12px">Iglesia Casa de Comunión · Aviso automático, no responda este correo.</p></div>`;
+}
+
+// mensajes: [{ usuarios: [ids], direcciones: [correos], asunto, lineas: [texto] }]. Devuelve false si falló.
+export async function enviar(env, mensajes) {
+  if (!hayCorreo(env)) return false;
+  const correos = [];
+  for (const m of mensajes) {
+    const destinos = new Map((m.direcciones || []).map((d) => [d.toLowerCase(), 'equipo']));
+    for (const id of (m.usuarios || []).filter(Boolean)) {
+      const u = await env.DB.prepare('SELECT nombre, correo FROM usuarios WHERE id = ? AND activo = 1').bind(id).first();
+      if (u) destinos.set(u.correo, u.nombre.split(' ')[0]);
+    }
+    for (const [to, nombre] of destinos) correos.push({ to, subject: m.asunto, html: plantilla(nombre, m.lineas) });
+  }
+  if (!correos.length) return true;
+  if (!env.CORREO_URL) {
+    correos.forEach((c) => console.log(`CORREO SIMULADO → ${c.to} | ${c.subject}`));
+    return true;
+  }
+  // CORREO_URL es la aplicación web de Google que envía desde el Gmail de Red de Vida (correo/Codigo.gs)
+  const r = await fetch(env.CORREO_URL, { method: 'POST', body: JSON.stringify({ clave: env.CORREO_CLAVE, correos }) });
+  const j = await r.json().catch(() => ({}));
+  if (!j.ok) console.error('No se pudo enviar el correo:', r.status, j.error);
+  return !!j.ok;
+}
+
+// Se puede llamar muchas veces: la tabla "envios" impide repetir un recordatorio.
+export async function recordatorios(env) {
+  if (!hayCorreo(env)) return 0;
+  const db = env.DB;
+  const ahora = new Date(Date.now() - 6 * 36e5); // hora de Costa Rica (UTC-6)
+  const dia = (n) => new Date(ahora.getTime() + n * 864e5).toISOString().slice(0, 10);
+  const pendientes = [];
+
+  // Reporte semanal: al día siguiente de la reunión, si no se ha enviado
+  const ayer = DIAS[new Date(ahora.getTime() - 864e5).getUTCDay()];
+  const casas = (await db.prepare(`SELECT * FROM casas c WHERE activa = 1 AND dia = ?1 AND NOT EXISTS
+    (SELECT 1 FROM reportes r WHERE r.casa_id = c.id AND r.fecha >= ?2)`).bind(ayer, dia(-6)).all()).results;
+  for (const c of casas) {
+    pendientes.push({ clave: `reporte:${c.id}:${dia(-1)}`, usuarios: [c.guia_id, c.guia2_id],
+      asunto: `Falta el reporte de ${c.nombre}`,
+      lineas: [`Todavía no se ha enviado el reporte de ${c.nombre} de esta semana.`] });
+  }
+
+  // Seguimiento de personas nuevas: tres días antes y al vencer
+  const personas = (await db.prepare(`SELECT * FROM personas WHERE estado = 'seguimiento' AND guia_id IS NOT NULL
+    AND fecha_limite <= ?`).bind(dia(3)).all()).results;
+  for (const p of personas) {
+    const vencido = p.fecha_limite < dia(0);
+    pendientes.push({ clave: `seguimiento:${p.id}:${p.fecha_limite}:${vencido ? 'vencido' : 'pronto'}`, usuarios: [p.guia_id],
+      asunto: vencido ? `Seguimiento vencido: ${p.nombre}` : `Seguimiento por vencer: ${p.nombre}`,
+      lineas: [`El reporte de seguimiento de ${p.nombre} ${vencido ? 'venció' : 'vence'} el ${p.fecha_limite}.`] });
+  }
+
+  const nuevos = [];
+  for (const m of pendientes) {
+    const r = await db.prepare('INSERT OR IGNORE INTO envios (clave, fecha) VALUES (?, ?)').bind(m.clave, dia(0)).run();
+    if (r.meta.changes) nuevos.push(m);
+  }
+  if (nuevos.length && !(await enviar(env, nuevos))) {
+    for (const m of nuevos) await db.prepare('DELETE FROM envios WHERE clave = ?').bind(m.clave).run();
+    return 0;
+  }
+  return nuevos.length;
+}

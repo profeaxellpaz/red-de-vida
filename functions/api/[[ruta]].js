@@ -1,4 +1,6 @@
 // API de Red de Vida (Cloudflare Pages Functions + D1). Todos los permisos se deciden aquí.
+import { enviar, recordatorios, BUZON } from '../_avisos.js';
+
 const ROLES = ['admin', 'pastor', 'encargado', 'gestor', 'guia'];
 const VEN_TODO = ['admin', 'pastor', 'gestor'];
 const SESION_DIAS = 7;
@@ -70,9 +72,11 @@ async function usuarioActivo(db, id) {
   return id;
 }
 
-export async function onRequest({ request, env }) {
+export async function onRequest({ request, env, waitUntil }) {
+  // El correo se envía después de responder, para no hacer esperar al usuario
+  const avisar = (...mensajes) => waitUntil(enviar(env, mensajes).catch((e) => console.error(e)));
   try {
-    return await atender(request, env);
+    return await atender(request, env, avisar);
   } catch (e) {
     if (e instanceof Fallo) return json({ error: e.message }, e.estado);
     console.error(e);
@@ -80,7 +84,7 @@ export async function onRequest({ request, env }) {
   }
 }
 
-async function atender(request, env) {
+async function atender(request, env, avisar) {
   const db = env.DB;
   exigir(db, 'La base de datos todavía no está conectada.', 503);
   const url = new URL(request.url);
@@ -92,6 +96,7 @@ async function atender(request, env) {
   const token = (request.headers.get('cookie') || '').match(/(?:^|; )sesion=([^;]+)/)?.[1];
 
   // ---------- Sin sesión ----------
+  if (recurso === 'recordatorios' && m === 'POST') return json({ enviados: await recordatorios(env) });
   if (recurso === 'estado') {
     const { n } = await db.prepare('SELECT COUNT(*) AS n FROM usuarios').first();
     return json({ sinUsuarios: n === 0 });
@@ -157,8 +162,11 @@ async function atender(request, env) {
     exigir(!repetido || repetido.id === id, 'Ya existe un usuario con ese correo.');
     if (!id) {
       const c = await nuevaClave(b.clave);
+      const nuevoId = uid();
       await db.prepare('INSERT INTO usuarios (id,nombre,correo,rol,clave_hash,sal,debe_cambiar) VALUES (?,?,?,?,?,?,1)')
-        .bind(uid(), nombre, correo, b.rol, c.hash, c.sal).run();
+        .bind(nuevoId, nombre, correo, b.rol, c.hash, c.sal).run();
+      avisar({ usuarios: [nuevoId], asunto: 'Su cuenta en Red de Vida', lineas: [
+        `Se creó su cuenta. Ingrese con el correo ${correo}.`, 'La persona que la creó le entregará su contraseña temporal.'] });
     } else {
       const activo = b.activo ? 1 : 0;
       exigir(id !== u.id || (activo && b.rol === 'admin'), 'No puede quitarse su propio acceso.');
@@ -199,12 +207,19 @@ async function atender(request, env) {
     exigir(!b.guia2_id || b.guia2_id !== b.guia_id, 'Elija dos guías distintos.');
     const datos = [nombre, texto(b.sede), await usuarioActivo(db, b.guia_id), await usuarioActivo(db, b.guia2_id), await usuarioActivo(db, b.encargado_id),
       texto(b.dia, 20), texto(b.hora, 10), texto(b.direccion), b.activa === false ? 0 : 1];
+    const antes = id ? await db.prepare('SELECT guia_id, guia2_id, encargado_id FROM casas WHERE id = ?').bind(id).first() : null;
+    const anteriores = Object.values(antes || {});
+    const asignados = [datos[2], datos[3], datos[4]].filter((x) => x && !anteriores.includes(x));
     if (id) {
       await db.prepare('UPDATE casas SET nombre=?,sede=?,guia_id=?,guia2_id=?,encargado_id=?,dia=?,hora=?,direccion=?,activa=? WHERE id=?')
         .bind(...datos, id).run();
     } else {
       await db.prepare('INSERT INTO casas (nombre,sede,guia_id,guia2_id,encargado_id,dia,hora,direccion,activa,id) VALUES (?,?,?,?,?,?,?,?,?,?)')
         .bind(...datos, uid()).run();
+    }
+    if (asignados.length) {
+      avisar({ usuarios: asignados, asunto: `Se le asignó ${nombre}`,
+        lineas: [`Ahora tiene a cargo la Casa de Comunión ${nombre}.`] });
     }
     return json({ ok: true });
   }
@@ -254,6 +269,12 @@ async function atender(request, env) {
       ...lista.map((a) => db.prepare('INSERT OR REPLACE INTO asistencias VALUES (?,?,?,?)')
         .bind(rid, a.integrante_id, a.estado, texto(a.motivo)))
     ]);
+    const casa = await db.prepare('SELECT nombre, encargado_id FROM casas WHERE id = ?').bind(b.casa_id).first();
+    if (!previo) {
+      const presentes = lista.filter((a) => a.estado === 'presente').length;
+      avisar({ usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], asunto: `Reporte recibido: ${casa.nombre}`,
+        lineas: [`${u.nombre} envió el reporte del ${b.fecha}.`, `Presentes: ${presentes} de ${lista.length}. Visitas: ${visitas}.`] });
+    }
     return json({ ok: true });
   }
 
@@ -285,6 +306,10 @@ async function atender(request, env) {
       await db.prepare('INSERT INTO personas (nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,fecha_limite,estado,id) VALUES (?,?,?,?,?,?,?,?,?)')
         .bind(...datos, uid()).run();
     }
+    if (guia && guia !== previa?.guia_id && guia !== u.id) {
+      avisar({ usuarios: [guia], asunto: 'Se le asignó una persona nueva',
+        lineas: [`Se le asignó el seguimiento de ${nombre}.`, `Envíe su reporte antes del ${b.fecha_limite}.`] });
+    }
     return json({ ok: true });
   }
 
@@ -312,6 +337,11 @@ async function atender(request, env) {
       'Complete el título y la fecha.');
     await db.batch(b.fechas.map((f) => db.prepare('INSERT INTO actividades VALUES (?,?,?,?,?,?,?)')
       .bind(uid(), casaId, texto(b.tipo, 20), titulo, f, texto(b.hora, 10), texto(b.lugar))));
+    if (casaId) {
+      const c = await db.prepare('SELECT nombre, guia_id, guia2_id FROM casas WHERE id = ?').bind(casaId).first();
+      avisar({ usuarios: [c.guia_id, c.guia2_id].filter((x) => x !== u.id), asunto: `Nueva actividad: ${titulo}`,
+        lineas: [`Se agregó al cronograma de ${c.nombre}: ${titulo}, ${b.fechas[0]} ${texto(b.hora, 10)}.`] });
+    }
     return json({ ok: true });
   }
 

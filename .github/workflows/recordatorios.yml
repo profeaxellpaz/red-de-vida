@@ -1,0 +1,11 @@
+# Cada día a las 8:00 a. m. (Costa Rica) pide a la plataforma que envíe los recordatorios pendientes.
+name: Recordatorios
+on:
+  schedule:
+    - cron: "0 14 * * *"
+  workflow_dispatch:
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'curl --fail --silent --show-error -X POST -H "x-app: 1" https://www.casasdecomunion.org/api/recordatorios'

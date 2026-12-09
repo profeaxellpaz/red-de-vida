@@ -6,6 +6,12 @@
       "runtimeExecutable": "npx",
       "runtimeArgs": ["--yes", "serve", "-l", "4173", "."],
       "port": 4173
+    },
+    {
+      "name": "plataforma",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["--yes", "wrangler@4", "pages", "dev", "dist", "--d1", "DB=red-de-vida", "--persist-to", ".wrangler/state", "--port", "8788", "--compatibility-date", "2026-06-01"],
+      "port": 8788
     }
   ]
 }
