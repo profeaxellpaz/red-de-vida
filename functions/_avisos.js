@@ -61,66 +61,106 @@ export async function enviar(env, mensajes) {
 }
 
 // Se puede llamar muchas veces: la tabla "envios" impide repetir un recordatorio.
+// Lo que no se cumple sube de nivel: al encargado a los 2 días y al pastor a los 5.
 export async function recordatorios(env) {
   const db = env.DB;
   const ahora = new Date(Date.now() - 6 * 36e5); // hora de Costa Rica (UTC-6)
   const dia = (n) => new Date(ahora.getTime() + n * 864e5).toISOString().slice(0, 10);
+  const diasDesde = (fecha) => Math.round((Date.parse(dia(0)) - Date.parse(fecha)) / 864e5);
+  const todas = async (sql, ...v) => (await db.prepare(sql).bind(...v).all()).results;
   const pendientes = [];
 
-  // Reporte semanal: al día siguiente de la reunión, si no se ha enviado
-  const ayer = DIAS[new Date(ahora.getTime() - 864e5).getUTCDay()];
-  const casas = (await db.prepare(`SELECT * FROM casas c WHERE activa = 1 AND dia = ?1 AND NOT EXISTS
-    (SELECT 1 FROM reportes r WHERE r.casa_id = c.id AND r.fecha >= ?2)`).bind(ayer, dia(-6)).all()).results;
+  const casas = await todas('SELECT * FROM casas WHERE activa = 1');
+  // Una casa recién creada no arrastra atrasos de antes de existir
+  const creada = (c) => (c.creado ? new Date(c.creado - 6 * 36e5).toISOString().slice(0, 10) : '');
+  const guiasDe = (x) => [x.guia_id, x.guia2_id].filter(Boolean);
+  const encargadosDe = (p) => [...new Set(casas.filter((c) => guiasDe(c).some((g) => guiasDe(p).includes(g))).map((c) => c.encargado_id).filter(Boolean))];
+
+  let pastores = (await todas("SELECT id FROM usuarios WHERE activo = 1 AND rol = 'pastor'")).map((u) => u.id);
+  if (!pastores.length) pastores = (await todas("SELECT id FROM usuarios WHERE activo = 1 AND rol = 'admin'")).map((u) => u.id);
+
+  const escalas = [];
+  const escalar = (base, dias, guias, encargados, linea) => {
+    if (dias >= 2) escalas.push({ clave: `escala:${base}:2`, nivel: 2, para: [...guias, ...encargados], linea });
+    if (dias >= 5) escalas.push({ clave: `escala:${base}:5`, nivel: 5, para: pastores, linea });
+  };
+
+  // Reporte semanal: desde el día siguiente de la reunión
+  const hoySemana = ahora.getUTCDay();
   for (const c of casas) {
-    pendientes.push({ vista: 'reportes', clave: `reporte:${c.id}:${dia(-1)}`, usuarios: [c.guia_id, c.guia2_id],
+    const n = DIAS.indexOf(c.dia);
+    const dias = (hoySemana - n + 7) % 7;
+    if (n < 0 || !dias) continue;
+    const reunion = dia(-dias);
+    if (creada(c) > reunion) continue;
+    if (await db.prepare('SELECT 1 FROM reportes WHERE casa_id = ? AND fecha > ?').bind(c.id, dia(-dias - 6)).first()) continue;
+    pendientes.push({ vista: 'reportes', clave: `reporte:${c.id}:${reunion}`, usuarios: guiasDe(c),
       asunto: `Falta el reporte de ${c.nombre}`,
       lineas: [`Todavía no se ha enviado el reporte de ${c.nombre} de esta semana.`] });
+    escalar(`reporte:${c.id}:${reunion}`, dias, guiasDe(c), [c.encargado_id].filter(Boolean), `${c.nombre}: falta el reporte de la reunión del ${reunion}.`);
   }
 
   // Seguimiento de personas nuevas: tres días antes y al vencer
-  const personas = (await db.prepare(`SELECT * FROM personas WHERE estado = 'seguimiento' AND guia_id IS NOT NULL
-    AND fecha_limite <= ?`).bind(dia(3)).all()).results;
+  const personas = await todas("SELECT * FROM personas WHERE estado = 'seguimiento' AND guia_id IS NOT NULL AND fecha_limite <= ?", dia(3));
   for (const p of personas) {
     const vencido = p.fecha_limite < dia(0);
-    pendientes.push({ vista: 'personas', clave: `seguimiento:${p.id}:${p.fecha_limite}:${vencido ? 'vencido' : 'pronto'}`, usuarios: [p.guia_id, p.guia2_id],
+    pendientes.push({ vista: 'personas', clave: `seguimiento:${p.id}:${p.fecha_limite}:${vencido ? 'vencido' : 'pronto'}`, usuarios: guiasDe(p),
       asunto: vencido ? `Seguimiento vencido: ${p.nombre}` : `Seguimiento por vencer: ${p.nombre}`,
       lineas: [`El reporte de seguimiento de ${p.nombre} ${vencido ? 'venció' : 'vence'} el ${p.fecha_limite}.`] });
+    // Si nunca se le contactó, ya escala por la primera visita
+    if (p.contacto || !p.creado) escalar(`seguimiento:${p.id}:${p.fecha_limite}`, diasDesde(p.fecha_limite), guiasDe(p), encargadosDe(p), `${p.nombre}: el seguimiento venció el ${p.fecha_limite}.`);
   }
 
   // Primera visita o llamada: máximo 48 horas desde que se registró
-  const sinContacto = (await db.prepare(`SELECT * FROM personas WHERE estado = 'seguimiento' AND contacto IS NULL AND creado <= ?`)
-    .bind(Date.now() - 24 * 36e5).all()).results;
+  const sinContacto = await todas("SELECT * FROM personas WHERE estado = 'seguimiento' AND contacto IS NULL AND creado <= ?", Date.now() - 24 * 36e5);
   for (const p of sinContacto) {
-    const vencida = Date.now() - p.creado >= 48 * 36e5;
-    pendientes.push({ vista: 'personas', clave: `primera:${p.id}:${vencida ? 'vencida' : 'pronto'}`, usuarios: [p.guia_id, p.guia2_id],
+    const dias = Math.floor((Date.now() - p.creado) / 864e5);
+    const vencida = dias >= 2;
+    pendientes.push({ vista: 'personas', clave: `primera:${p.id}:${vencida ? 'vencida' : 'pronto'}`, usuarios: guiasDe(p),
       // Si se vence, también se entera el equipo
       direcciones: vencida ? [env.CORREO_AVISOS || BUZON] : [],
       asunto: vencida ? `Primera visita vencida: ${p.nombre}` : `Primera visita pendiente: ${p.nombre}`,
       lineas: [vencida ? `Pasaron 48 horas sin primera visita o llamada a ${p.nombre}.` : `Quedan menos de 24 horas para visitar o llamar a ${p.nombre}.`] });
+    // A las 48 horas los guías ya recibieron el aviso de vencida: aquí solo se suman encargado y pastor
+    escalar(`primera:${p.id}`, dias, [], encargadosDe(p), `${p.nombre}: sigue sin primera visita o llamada.`);
   }
 
   // Registro cuatrimestral: debe estar entregado antes de iniciar el cuatrimestre
   const actual = ahora.getUTCFullYear() * 3 + Math.floor(ahora.getUTCMonth() / 4);
-  const inicioSiguiente = Date.UTC(Math.floor((actual + 1) / 3), ((actual + 1) % 3) * 4, 1);
+  const inicio = (p) => Date.UTC(Math.floor(p / 3), (p % 3) * 4, 1);
   const periodos = [[actual, 'vencido', 'Todavía falta el registro de este cuatrimestre']];
-  const faltan = Math.ceil((inicioSiguiente - ahora.getTime()) / 864e5);
+  const faltan = Math.ceil((inicio(actual + 1) - ahora.getTime()) / 864e5);
   if (faltan <= 14) periodos.push([actual + 1, faltan <= 3 ? 'urgente' : 'pronto', 'Entregue el registro antes de que inicie el cuatrimestre']);
   for (const [p, nivel, asunto] of periodos) {
-    const sin = (await db.prepare(`SELECT * FROM casas c WHERE activa = 1 AND NOT EXISTS
-      (SELECT 1 FROM registros r WHERE r.casa_id = c.id AND r.anio = ?1 AND r.cuatri = ?2)`).bind(Math.floor(p / 3), p % 3).all()).results;
-    for (const c of sin) {
-      pendientes.push({ vista: 'registro', clave: `registro:${c.id}:${p}:${nivel}`, usuarios: [c.guia_id, c.guia2_id], asunto: `${asunto}: ${c.nombre}`,
+    const entregados = new Set((await todas('SELECT casa_id FROM registros WHERE anio = ? AND cuatri = ?', Math.floor(p / 3), p % 3)).map((r) => r.casa_id));
+    for (const c of casas.filter((x) => !entregados.has(x.id))) {
+      pendientes.push({ vista: 'registro', clave: `registro:${c.id}:${p}:${nivel}`, usuarios: guiasDe(c), asunto: `${asunto}: ${c.nombre}`,
         lineas: [`Llene el Registro de Casa de Comunión de ${c.nombre} en la sección Registro.`] });
+      if (nivel !== 'vencido') continue;
+      const desde = [new Date(inicio(p)).toISOString().slice(0, 10), creada(c)].sort()[1];
+      escalar(`registro:${c.id}:${p}`, diasDesde(desde), guiasDe(c), [c.encargado_id].filter(Boolean), `${c.nombre}: falta el registro del cuatrimestre.`);
     }
   }
 
-  const claves = JSON.stringify(pendientes.map((m) => m.clave));
-  const hechos = new Set((await db.prepare('SELECT clave FROM envios WHERE clave IN (SELECT value FROM json_each(?))').bind(claves).all()).results.map((x) => x.clave));
+  const claves = JSON.stringify([...pendientes, ...escalas].map((m) => m.clave));
+  const hechos = new Set((await todas('SELECT clave FROM envios WHERE clave IN (SELECT value FROM json_each(?))', claves)).map((x) => x.clave));
   const nuevos = pendientes.filter((m) => !hechos.has(m.clave));
-  if (nuevos.length) {
-    await enviar(env, nuevos);
-    await db.prepare('INSERT OR IGNORE INTO envios (clave, fecha) SELECT value, ? FROM json_each(?)')
-      .bind(dia(0), JSON.stringify(nuevos.map((m) => m.clave))).run();
+  const subidas = escalas.filter((m) => !hechos.has(m.clave));
+
+  // Un solo aviso por persona y nivel, con la lista de todo lo atrasado
+  const grupos = new Map();
+  for (const e of subidas) {
+    for (const id of new Set(e.para)) {
+      const llave = `${id}|${e.nivel}`;
+      if (!grupos.has(llave)) grupos.set(llave, { usuarios: [id], vista: 'inicio', asunto: `Pendientes sin cumplir desde hace ${e.nivel} días`, lineas: [] });
+      grupos.get(llave).lineas.push(e.linea);
+    }
   }
-  return nuevos.length;
+
+  if (nuevos.length || grupos.size) await enviar(env, [...nuevos, ...grupos.values()]);
+  const marcar = [...nuevos, ...subidas].map((m) => m.clave);
+  if (marcar.length) {
+    await db.prepare('INSERT OR IGNORE INTO envios (clave, fecha) SELECT value, ? FROM json_each(?)').bind(dia(0), JSON.stringify(marcar)).run();
+  }
+  return nuevos.length + grupos.size;
 }

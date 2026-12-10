@@ -308,8 +308,8 @@ async function atender(request, env, avisar) {
       await db.prepare('UPDATE casas SET nombre=?,sede=?,guia_id=?,guia2_id=?,encargado_id=?,dia=?,hora=?,direccion=?,activa=? WHERE id=?')
         .bind(...datos, id).run();
     } else {
-      await db.prepare('INSERT INTO casas (nombre,sede,guia_id,guia2_id,encargado_id,dia,hora,direccion,activa,id) VALUES (?,?,?,?,?,?,?,?,?,?)')
-        .bind(...datos, uid()).run();
+      await db.prepare('INSERT INTO casas (nombre,sede,guia_id,guia2_id,encargado_id,dia,hora,direccion,activa,id,creado) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(...datos, uid(), Date.now()).run();
     }
     if (asignados.length) {
       avisar({ usuarios: asignados, vista: 'casas', asunto: `Se le asignó ${nombre}`,

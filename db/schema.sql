@@ -49,3 +49,4 @@ CREATE TABLE IF NOT EXISTS cola_correos (id TEXT PRIMARY KEY, para TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS notificaciones (id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, asunto TEXT NOT NULL, texto TEXT NOT NULL, vista TEXT NOT NULL, creado INTEGER NOT NULL, leida INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS notificaciones_usuario ON notificaciones (usuario_id, creado);
 CREATE TABLE IF NOT EXISTS recuperaciones (token_hash TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, expira INTEGER NOT NULL, creado INTEGER NOT NULL);
+ALTER TABLE casas ADD COLUMN creado INTEGER;
