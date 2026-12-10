@@ -155,6 +155,12 @@ export async function recordatorios(env) {
     }
   }
 
+  // Supervisiones sin aprobar: a los 2 días se le recuerda al pastor
+  const sinAprobar = await todas('SELECT s.id, s.fecha, s.creado, c.nombre AS casa FROM supervisiones s JOIN casas c ON c.id = s.casa_id WHERE s.aprobada IS NULL AND s.creado <= ?', Date.now() - 2 * 864e5);
+  for (const s of sinAprobar) {
+    escalas.push({ clave: `aprobar:${s.id}:${s.creado}`, nivel: 2, para: pastores, linea: `${s.casa}: la supervisión del ${s.fecha} espera su aprobación en la sección Supervisión.` });
+  }
+
   const claves = JSON.stringify([...pendientes, ...escalas].map((m) => m.clave));
   const hechos = new Set((await todas('SELECT clave FROM envios WHERE clave IN (SELECT value FROM json_each(?))', claves)).map((x) => x.clave));
   const nuevos = pendientes.filter((m) => !hechos.has(m.clave));

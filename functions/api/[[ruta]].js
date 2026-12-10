@@ -630,7 +630,7 @@ async function atender(request, env, avisar) {
     const aprobada = aprueba ? Date.now() : null, por = aprueba ? u.id : null;
     if (id) {
       await db.batch([
-        db.prepare('UPDATE supervisiones SET fecha=?, positivas=?, negativas=?, mejoras=?, aprobada=?, aprobada_por=? WHERE id=?').bind(b.fecha, ...notas, aprobada, por, id),
+        db.prepare('UPDATE supervisiones SET fecha=?, positivas=?, negativas=?, mejoras=?, aprobada=?, aprobada_por=?, creado=? WHERE id=?').bind(b.fecha, ...notas, aprobada, por, Date.now(), id),
         db.prepare('DELETE FROM enterados WHERE supervision_id = ?').bind(id)
       ]);
     } else {
