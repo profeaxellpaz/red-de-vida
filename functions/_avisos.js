@@ -13,6 +13,9 @@ function plantilla(nombre, lineas, enlace = ENLACE, boton = 'Abrir Red de Vida')
     <p style="color:#777;font-size:12px">Iglesia Casa de Comunión · Aviso automático, no responda este correo.</p></div>`;
 }
 
+// Guías asignados a la casa que todavía no completan sus datos en el registro (el nombre se llena solo; falta el teléfono)
+export const faltanDatos = (casa, datos) => [casa.guia_id, casa.guia2_id].map((id, n) => (id && !datos.guias?.[n]?.telefono ? id : null)).filter(Boolean);
+
 // Inserta muchas filas con una sola consulta: el plan gratuito limita las consultas por operación
 async function insertar(db, tabla, columnas, filas) {
   for (let i = 0; i < filas.length; i += 200) {
@@ -132,7 +135,17 @@ export async function recordatorios(env) {
   const faltan = Math.ceil((inicio(actual + 1) - ahora.getTime()) / 864e5);
   if (faltan <= 14) periodos.push([actual + 1, faltan <= 3 ? 'urgente' : 'pronto', 'Entregue el registro antes de que inicie el cuatrimestre']);
   for (const [p, nivel, asunto] of periodos) {
-    const entregados = new Set((await todas('SELECT casa_id FROM registros WHERE anio = ? AND cuatri = ?', Math.floor(p / 3), p % 3)).map((r) => r.casa_id));
+    const entregados = new Map((await todas('SELECT casa_id, datos, fecha_entrega FROM registros WHERE anio = ? AND cuatri = ?', Math.floor(p / 3), p % 3)).map((r) => [r.casa_id, r]));
+    // Entregado pero con un guía sin sus datos: se le recuerda desde el día siguiente
+    for (const c of casas.filter((x) => entregados.has(x.id))) {
+      const r = entregados.get(c.id);
+      const faltan = faltanDatos(c, JSON.parse(r.datos));
+      const dias = diasDesde(r.fecha_entrega);
+      if (!faltan.length || dias < 1) continue;
+      pendientes.push({ vista: 'registro', clave: `incompleto:${c.id}:${p}`, usuarios: faltan, asunto: `Complete sus datos en el registro: ${c.nombre}`,
+        lineas: [`El registro de ${c.nombre} ya se entregó, pero faltan sus datos. Complételos en la sección Registro.`] });
+      escalar(`incompleto:${c.id}:${p}`, dias, faltan, [c.encargado_id].filter(Boolean), `${c.nombre}: el registro está incompleto, faltan datos de un guía.`);
+    }
     for (const c of casas.filter((x) => !entregados.has(x.id))) {
       pendientes.push({ vista: 'registro', clave: `registro:${c.id}:${p}:${nivel}`, usuarios: guiasDe(c), asunto: `${asunto}: ${c.nombre}`,
         lineas: [`Llene el Registro de Casa de Comunión de ${c.nombre} en la sección Registro.`] });

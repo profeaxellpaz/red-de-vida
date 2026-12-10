@@ -326,7 +326,7 @@
       const d = { canton: 'Siquirres', ...base, dia: base.dia || casa.dia, hora: base.hora || casa.hora, direccion: base.direccion || casa.direccion,
         guias: info.guias,
         integrantes: registro ? base.integrantes : miembros.map((m) => ({ ...(anterior?.integrantes.find((x) => x.id === m.id) || {}), id: m.id, nombre: m.nombre, telefono: m.telefono })) };
-      const chip = (r) => r.fecha_recibido ? '<span class="chip verde">Recibido</span>' : r.fecha_entrega ? '<span class="chip oro">Entregado</span>' : '<span class="chip rojo">Pendiente</span>';
+      const chip = (r) => r.fecha_recibido ? '<span class="chip verde">Recibido</span>' : r.incompleto ? '<span class="chip rojo">Incompleto</span>' : r.fecha_entrega ? '<span class="chip oro">Entregado</span>' : '<span class="chip rojo">Pendiente</span>';
       const guia = (n) => `<div class="tres">${[['nombre', 'Nombre completo'], ['telefono', 'Teléfono'], ['ministerio', 'Ministerio que sirve']].map(([k, t]) =>
         campo(`g${n}_${k}`, `Guía ${n + 1}: ${t.toLowerCase()}`, d.guias[n]?.[k], !editable[n] ? 'readonly' : k === 'nombre' && (n === 0 || !editable[0]) ? 'required' : '')).map((x) => `<div>${x}</div>`).join('')}</div>`;
       return [`${cabeza('Registro de Casa de Comunión', `<button class="boton" data-mover="-1" aria-label="Cuatrimestre anterior">‹</button>
@@ -335,6 +335,7 @@
         <form class="tarjeta" id="reg">
           ${registro ? `<p><span class="chip oro">Entregado el ${fecha(registro.fecha_entrega)} por ${esc(registro.enviado)}</span>
             ${registro.fecha_recibido ? `<span class="chip verde">Recibido el ${fecha(registro.fecha_recibido)} por ${esc(registro.recibe)}</span>` : ''}</p>` : ''}
+          ${estado.find((x) => x.id === casaElegida)?.incompleto ? '<p><span class="chip rojo">Incompleto: falta el teléfono de un guía</span></p>' : ''}
           <h2 style="margin-top:12px">Información de los guías</h2>${editable.every(Boolean) ? '' : '<p class="suave">Cada guía completa y modifica únicamente sus propios datos.</p>'}${guia(0)}${guia(1)}
           <h2 style="margin-top:24px">Información de la casa</h2>
           <div class="tres"><div>${campo('zona', 'Zona', d.zona)}</div><div>${campo('apertura', 'Fecha de apertura', d.apertura, 'type="date"')}</div>
@@ -455,7 +456,7 @@
       const notas = async (p) => {
         const anteriores = await api(`personas/${p.id}/notas`);
         const abierta = p.estado === 'seguimiento';
-        const RESULTADOS = { continua: 'Continúa en seguimiento', integrada: 'Se integra a la casa', retirada: 'No continúa' };
+        const RESULTADOS = { continua: 'Continúa en seguimiento', sin_contacto: 'No se logró contactar', integrada: 'Se integra a la casa', retirada: 'No continúa' };
         ventana((abierta ? 'Reporte de seguimiento: ' : 'Historial de ') + p.nombre,
           (abierta ? `<div class="dos"><div>${lista('tipo', '¿Visita o llamada?', [['visita', 'Visita'], ['llamada', 'Llamada']])}</div>
              <div>${campo('fecha', 'Fecha', iso(), `type="date" max="${iso()}" required`)}</div></div>`

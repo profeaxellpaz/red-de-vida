@@ -1,5 +1,5 @@
 // API de Red de Vida (Cloudflare Pages Functions + D1). Todos los permisos se deciden aquí.
-import { enviar, enviarRecuperacion, recordatorios, BUZON } from '../_avisos.js';
+import { enviar, enviarRecuperacion, recordatorios, faltanDatos, BUZON } from '../_avisos.js';
 
 const ROLES = ['admin', 'pastor', 'encargado', 'gestor', 'guia'];
 const VEN_TODO = ['admin', 'pastor', 'gestor'];
@@ -383,14 +383,16 @@ async function atender(request, env, avisar) {
       }
       const nota = texto(b.nota, 1000);
       exigir(nota && esFecha(b.fecha) && b.fecha <= hoyCR(), 'Escriba lo realizado y una fecha que no sea futura.');
-      exigir(['visita', 'llamada'].includes(b.tipo) && ['continua', 'integrada', 'retirada'].includes(b.resultado), 'Indique el tipo de contacto y el resultado.');
+      exigir(['visita', 'llamada'].includes(b.tipo) && ['continua', 'integrada', 'retirada', 'sin_contacto'].includes(b.resultado), 'Indique el tipo de contacto y el resultado.');
       exigir(p.estado === 'seguimiento', 'Este seguimiento ya está cerrado.');
-      const estado = b.resultado === 'continua' ? 'seguimiento' : b.resultado;
+      // Un intento sin respuesta queda anotado, pero no cumple la primera visita ni mueve la fecha
+      const intento = b.resultado === 'sin_contacto';
+      const estado = intento || b.resultado === 'continua' ? 'seguimiento' : b.resultado;
       // El primer reporte cumple la visita de 48 horas; los siguientes (o uno atrasado) abren otros 30 días
       const limite = b.resultado === 'continua' && (p.contacto || !p.creado || p.fecha_limite < hoyCR()) ? hoyCR(30) : p.fecha_limite;
       const cambios = [
         db.prepare('INSERT INTO seguimientos (id,persona_id,fecha,nota,usuario_id,tipo,resultado) VALUES (?,?,?,?,?,?,?)').bind(uid(), id, b.fecha, nota, u.id, b.tipo, b.resultado),
-        db.prepare('UPDATE personas SET contacto = COALESCE(contacto, ?), estado = ?, fecha_limite = ? WHERE id = ?').bind(Date.now(), estado, limite, id)
+        db.prepare('UPDATE personas SET contacto = COALESCE(contacto, ?), estado = ?, fecha_limite = ? WHERE id = ?').bind(intento ? null : Date.now(), estado, limite, id)
       ];
       let sumada = '';
       if (b.resultado === 'integrada') {
@@ -404,10 +406,10 @@ async function atender(request, env, avisar) {
       }
       await db.batch(cambios);
       const encargados = (await db.prepare(`SELECT DISTINCT encargado_id AS id FROM casas WHERE guia_id IN (?1, ?2) OR guia2_id IN (?1, ?2)`).bind(p.guia_id, p.guia2_id).all()).results;
-      const resultado = { continua: 'Continúa en seguimiento', integrada: 'Se integra', retirada: 'No continúa' }[b.resultado];
+      const resultado = { continua: 'Continúa en seguimiento', integrada: 'Se integra', retirada: 'No continúa', sin_contacto: 'No se logró contactar' }[b.resultado];
       avisar({ usuarios: [p.guia_id, p.guia2_id, ...encargados.map((x) => x.id)].filter((x) => x !== u.id), direcciones: [env.CORREO_AVISOS || BUZON], vista: 'personas',
         asunto: `Reporte de seguimiento: ${p.nombre}`,
-        lineas: [`${u.nombre} reportó una ${b.tipo} del ${b.fecha}.`, `Resultado: ${resultado}.`, nota, ...(sumada ? [`Se agregó a la lista de ${sumada}.`] : [])] });
+        lineas: [`${u.nombre} reportó una ${b.tipo} del ${b.fecha}.`, ...(intento ? ['Todavía hay que volver a intentarlo.'] : []), `Resultado: ${resultado}.`, nota, ...(sumada ? [`Se agregó a la lista de ${sumada}.`] : [])] });
       return json({ ok: true });
     }
     const nombre = texto(b.nombre);
@@ -459,9 +461,12 @@ async function atender(request, env, avisar) {
     exigir(Number.isInteger(anio) && anio > 2000 && anio < 2100 && [0, 1, 2].includes(cuatri), 'Cuatrimestre no válido.');
     const casas = await casasDe(db, u);
     if (m === 'GET' && !q('casa')) {
-      const filas = (await db.prepare(`SELECT r.casa_id, r.fecha_entrega, r.fecha_recibido FROM registros r
+      const filas = (await db.prepare(`SELECT r.casa_id, r.fecha_entrega, r.fecha_recibido, r.datos FROM registros r
         WHERE r.anio = ? AND r.cuatri = ?`).bind(anio, cuatri).all()).results;
-      return json(casas.filter((c) => c.activa).map((c) => ({ id: c.id, nombre: c.nombre, ...filas.find((f) => f.casa_id === c.id) })));
+      return json(casas.filter((c) => c.activa).map((c) => {
+        const { datos, ...f } = filas.find((x) => x.casa_id === c.id) || {};
+        return { id: c.id, nombre: c.nombre, ...f, incompleto: !!datos && faltanDatos(c, JSON.parse(datos)).length > 0 };
+      }));
     }
     const casa = await exigirCasa(db, u, q('casa') || b.casa_id);
     const previo = await db.prepare(`SELECT r.*, e.nombre AS enviado, x.nombre AS recibe FROM registros r
@@ -554,6 +559,11 @@ async function atender(request, env, avisar) {
     avisar({ usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], vista: 'registro', asunto: `Registro de casa: ${casa.nombre}`,
       lineas: [`${u.nombre} ${previo ? 'actualizó' : 'entregó'} el registro de ${casa.nombre} (${periodo}).`,
         `Integrantes: ${datos.integrantes.length}.`] });
+    const sinDatos = faltanDatos(casa, datos).filter((x) => x !== u.id);
+    if (sinDatos.length) {
+      avisar({ usuarios: sinDatos, vista: 'registro', asunto: `Complete sus datos en el registro: ${casa.nombre}`,
+        lineas: [`${u.nombre} guardó el registro de ${casa.nombre} (${periodo}), pero faltan sus datos.`, 'Complételos en la sección Registro y guarde.'] });
+    }
     return json({ ok: true });
   }
 
