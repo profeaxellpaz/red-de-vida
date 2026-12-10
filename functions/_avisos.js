@@ -33,10 +33,11 @@ export async function enviar(env, mensajes) {
   await anotar(env, mensajes);
   if (!hayCorreo(env)) return false;
   const correos = [];
+  const activos = new Map((await env.DB.prepare('SELECT id, nombre, correo FROM usuarios WHERE activo = 1').all()).results.map((u) => [u.id, u]));
   for (const m of mensajes) {
     const destinos = new Map((m.direcciones || []).map((d) => [d.toLowerCase(), 'equipo']));
     for (const id of (m.usuarios || []).filter(Boolean)) {
-      const u = await env.DB.prepare('SELECT nombre, correo FROM usuarios WHERE id = ? AND activo = 1').bind(id).first();
+      const u = activos.get(id);
       if (u) destinos.set(u.correo, u.nombre.split(' ')[0]);
     }
     for (const [to, nombre] of destinos) correos.push({ to, subject: m.asunto, html: plantilla(nombre, m.lineas) });

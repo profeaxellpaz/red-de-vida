@@ -484,15 +484,26 @@ async function atender(request, env, avisar) {
     }
     const casaId = b.casa_id || null, titulo = texto(b.titulo);
     exigir(puede(casaId), 'No tiene permiso para esa actividad.', 403);
-    exigir(titulo && Array.isArray(b.fechas) && b.fechas.length && b.fechas.length <= 20 && b.fechas.every(esFecha),
-      'Complete el título y la fecha.');
-    await db.batch(b.fechas.map((f) => db.prepare('INSERT INTO actividades VALUES (?,?,?,?,?,?,?)')
-      .bind(uid(), casaId, texto(b.tipo, 20), titulo, f, texto(b.hora, 10), texto(b.lugar))));
-    if (casaId) {
-      const c = await db.prepare('SELECT nombre, guia_id, guia2_id FROM casas WHERE id = ?').bind(casaId).first();
-      avisar({ usuarios: [c.guia_id, c.guia2_id].filter((x) => x !== u.id), vista: 'cronograma', asunto: `Nueva actividad: ${titulo}`,
-        lineas: [`Se agregó al cronograma de ${c.nombre}: ${titulo}, ${b.fechas[0]} ${texto(b.hora, 10)}.`] });
+    const fechas = Array.isArray(b.fechas) ? (id ? b.fechas.slice(0, 1) : b.fechas) : [];
+    exigir(titulo && fechas.length && fechas.length <= 20 && fechas.every(esFecha), 'Complete el título y la fecha.');
+    const tipo = texto(b.tipo, 20), hora = texto(b.hora, 10), lugar = texto(b.lugar);
+    if (id) {
+      const previa = await db.prepare('SELECT casa_id FROM actividades WHERE id = ?').bind(id).first();
+      exigir(previa && puede(previa.casa_id), 'No tiene permiso para esa actividad.', 403);
+      await db.prepare('UPDATE actividades SET casa_id=?, tipo=?, titulo=?, fecha=?, hora=?, lugar=? WHERE id=?')
+        .bind(casaId, tipo, titulo, fechas[0], hora, lugar, id).run();
+    } else {
+      await db.batch(fechas.map((f) => db.prepare('INSERT INTO actividades VALUES (?,?,?,?,?,?,?)')
+        .bind(uid(), casaId, tipo, titulo, f, hora, lugar)));
     }
+    // Las generales avisan a todos los usuarios; las de una casa, a sus guías
+    const c = casaId && await db.prepare('SELECT nombre, guia_id, guia2_id FROM casas WHERE id = ?').bind(casaId).first();
+    const destinos = c ? [c.guia_id, c.guia2_id]
+      : (await db.prepare('SELECT id FROM usuarios WHERE activo = 1').all()).results.map((x) => x.id);
+    const cuando = [fechas[0], hora, lugar].filter(Boolean).join(', ');
+    avisar({ usuarios: destinos.filter((x) => x !== u.id), vista: 'cronograma',
+      asunto: `${id ? 'Actividad actualizada' : 'Nueva actividad'}: ${titulo}`,
+      lineas: [`${id ? 'Se actualizó en' : 'Se agregó a'} el cronograma de ${c ? c.nombre : 'toda la Red de Vida'}: ${titulo}, ${cuando}.`] });
     return json({ ok: true });
   }
 

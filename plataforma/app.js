@@ -433,21 +433,21 @@
       const { anio, n } = cuatri;
       const desde = iso(new Date(anio, n * 4, 1)), hasta = iso(new Date(anio, n * 4 + 4, 0));
       const [actividades, casas] = await Promise.all([api(`actividades?desde=${desde}&hasta=${hasta}`), api('casas')]);
-      const nueva = () => {
+      const nueva = (a = {}) => {
         const destinos = [...(veTodo() ? [['', 'Toda la Red de Vida']] : []), ...casas.map((c) => [c.id, c.nombre])];
         if (!destinos.length) throw new Error('Necesita una casa asignada.');
-        ventana('Nueva actividad',
-          lista('casa_id', '¿Para quién?', destinos) + lista('tipo', 'Tipo', Object.entries(TIPOS))
-          + campo('titulo', 'Título', '', 'required')
-          + `<div class="dos"><div>${campo('fecha', 'Fecha', iso() < desde ? desde : iso() > hasta ? desde : iso(), 'type="date" required')}</div>
-             <div>${campo('hora', 'Hora', '', 'type="time"')}</div></div>` + campo('lugar', 'Lugar')
-          + '<label><input type="checkbox" name="semanal">Repetir cada semana hasta que termine el cuatrimestre</label>',
+        ventana(a.id ? 'Editar actividad' : 'Nueva actividad',
+          lista('casa_id', '¿Para quién?', destinos, a.casa_id) + lista('tipo', 'Tipo', Object.entries(TIPOS), a.tipo)
+          + campo('titulo', 'Título', a.titulo, 'required')
+          + `<div class="dos"><div>${campo('fecha', 'Fecha', a.fecha || (iso() < desde ? desde : iso() > hasta ? desde : iso()), 'type="date" required')}</div>
+             <div>${campo('hora', 'Hora', a.hora, 'type="time"')}</div></div>` + campo('lugar', 'Lugar', a.lugar)
+          + (a.id ? '' : '<label><input type="checkbox" name="semanal">Repetir cada semana hasta que termine el cuatrimestre</label>'),
           (d) => {
             const fechas = [d.fecha];
             const d0 = desdeIso(d.fecha);
             const fin = iso(new Date(d0.getFullYear(), Math.floor(d0.getMonth() / 4) * 4 + 4, 0));
             if (d.semanal) for (let f = mas(d.fecha, 7); f <= fin; f = mas(f, 7)) fechas.push(f);
-            return api('actividades', 'POST', { ...d, fechas });
+            return api(a.id ? 'actividades/' + a.id : 'actividades', 'POST', { ...d, fechas });
           });
       };
       const nombres = ['Enero – Abril', 'Mayo – Agosto', 'Septiembre – Diciembre'];
@@ -459,10 +459,11 @@
           <div class="filas">${actividades.filter((a) => a.fecha.startsWith(m)).map((a) => `<div class="fila"><div><b>${esc(a.titulo)}</b>
             <div class="suave">${fecha(a.fecha)} ${esc(a.hora)} ${a.lugar ? '· ' + esc(a.lugar) : ''}</div></div>
             <span class="chip oro">${esc(TIPOS[a.tipo] || a.tipo)}</span><span class="chip">${esc(a.casa || 'General')}</span>
-            ${a.editable ? `<button class="boton chico" data-borrar="${a.id}">Eliminar</button>` : ''}</div>`).join('')}</div>`).join('')
+            ${a.editable ? `<button class="boton chico" data-cambiar="${a.id}">Editar</button><button class="boton chico" data-borrar="${a.id}">Eliminar</button>` : ''}</div>`).join('')}</div>`).join('')
           || vacio('No hay actividades en este cuatrimestre.')}`,
       (el) => {
-        alClic(el, 'nueva', nueva);
+        alClic(el, 'nueva', () => nueva());
+        alClic(el, 'cambiar', (id) => nueva(actividades.find((x) => x.id === id)));
         alClic(el, 'mover', (paso) => {
           const t = cuatri.anio * 3 + cuatri.n + Number(paso);
           cuatri = { anio: Math.floor(t / 3), n: t % 3 };
