@@ -11,7 +11,7 @@
   const colones = (n) => '₡' + Number(n || 0).toLocaleString('es-CR');
   const ROLES = { admin: 'Administrador', pastor: 'Pastor', encargado: 'Encargado', gestor: 'Gestor / Secretario', guia: 'Guía / Líder' };
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
-  const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', pesca: 'Pesca', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
+  const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', guias: 'Reunión de Guías y Encargados', colaboradores: 'Reunión de Colaboradores', pesca: 'Pesca', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
   // Preferencias de este dispositivo: tema y menú lateral
   const preferencia = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
@@ -209,6 +209,26 @@
     <button type="button" class="boton chico" data-fuera>Quitar</button></div>`;
 
   // Hoja imprimible con el mismo orden de la boleta en papel
+  // Imprime la vista que está en pantalla: un día en vertical, semana y mes en horizontal
+  function imprimirCalendario(vista, titulo, dias, delDia, mes) {
+    const para = (a) => a.casa || 'General';
+    let cuerpo;
+    if (vista === 'dia') {
+      cuerpo = `<table><tr><th>Hora</th><th>Actividad</th><th>Tipo</th><th>¿Para quién?</th><th>Lugar</th></tr>
+        ${delDia(dias[0]).map((a) => `<tr class="alta"><td>${esc(a.hora)}</td><td>${esc(a.titulo)}</td><td>${esc(TIPOS[a.tipo] || a.tipo)}</td><td>${esc(para(a))}</td><td>${esc(a.lugar)}</td></tr>`).join('')
+          || '<tr><td colspan="5">No hay actividades este día.</td></tr>'}</table>`;
+    } else {
+      const casilla = (f) => vista === 'mes' && f.slice(0, 7) !== mes ? '<td></td>'
+        : `<td><b>${desdeIso(f).getDate()}</b>${delDia(f).map((a) => `<div class="act">${a.hora ? '<b>' + esc(a.hora) + '</b> ' : ''}${esc(a.titulo)}
+            <br><i>${esc(para(a))}${a.lugar ? ' · ' + esc(a.lugar) : ''}</i></div>`).join('')}</td>`;
+      const semanas = [];
+      for (let i = 0; i < dias.length; i += 7) semanas.push(`<tr>${dias.slice(i, i + 7).map(casilla).join('')}</tr>`);
+      cuerpo = `<table class="cal ${vista}"><tr>${DIAS.map((d) => `<th>${d}</th>`).join('')}</tr>${semanas.join('')}</table>`;
+    }
+    $('#hoja').innerHTML = `<div class="${vista === 'dia' ? 'vertical' : ''}"><h1>CRONOGRAMA RED DE VIDA · ${esc(titulo.toUpperCase())}</h1>${cuerpo}</div>`;
+    window.print();
+  }
+
   function imprimirRegistro(d, meta) {
     const celda = (t, v, n = 1) => `<td colspan="${n}"><b>${t}:</b> ${esc(v)}</td>`;
     const titulo = (t) => `<tr><th colspan="6">${t}</th></tr>`;
@@ -706,7 +726,7 @@
         ? `<div class="filas">${delDia(calDia).map(filaDia).join('') || vacio('No hay actividades este día.')}</div>`
         : `<div class="calendario ${vista}">${vista === 'mes' ? DIAS.map((d) => `<div class="semana-dia">${d.slice(0, 3)}</div>`).join('') : ''}${dias.map(casilla).join('')}</div>`;
 
-      return [`${cabeza('Cronograma', '<button class="boton lleno" data-nueva="1">Agregar actividad</button>')}
+      return [`${cabeza('Cronograma', '<button class="boton" data-imprimir="1">Imprimir / PDF</button> <button class="boton lleno" data-nueva="1">Agregar actividad</button>')}
         <div class="barra">
           <div class="herramientas"><button class="boton chico" data-mover="-1" aria-label="Anterior">‹</button>
             <button class="boton chico" data-hoy="1">Hoy</button><button class="boton chico" data-mover="1" aria-label="Siguiente">›</button>
@@ -716,6 +736,7 @@
         </div>${cuerpo}`,
       (el) => {
         alClic(el, 'nueva', () => nueva());
+        alClic(el, 'imprimir', () => imprimirCalendario(vista, titulo, dias, delDia, calDia.slice(0, 7)));
         alClic(el, 'cambiar', (id) => nueva(actividades.find((x) => x.id === id)));
         alClic(el, 'vista', (v) => { preferencia('calendario', v); return pintar(); });
         alClic(el, 'dia', (f) => { calDia = f; preferencia('calendario', 'dia'); return pintar(); });
