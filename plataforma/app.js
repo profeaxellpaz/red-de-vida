@@ -229,6 +229,73 @@
     window.print();
   }
 
+  // Archivo de Excel (.xlsx) sin librerías: un ZIP sin compresión con una hoja por cada tabla
+  function libroExcel(hojas) {
+    const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+    const crc = (b) => (b.reduce((c, x) => CRC[(c ^ x) & 255] ^ (c >>> 8), 0xffffffff) ^ 0xffffffff) >>> 0;
+    const xml = (v) => esc(String(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').slice(0, 32000));
+    const celda = (v) => (typeof v === 'number' ? `<c><v>${v}</v></c>` : `<c t="inlineStr"><is><t xml:space="preserve">${xml(v ?? '')}</t></is></c>`);
+    const nombres = Object.keys(hojas);
+    const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    const archivos = [
+      ['[Content_Types].xml', `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${nombres.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+      ['_rels/.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ['xl/workbook.xml', `<workbook xmlns="${ns}" xmlns:r="${rel}"><sheets>${nombres.map((n, i) => `<sheet name="${xml(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+      ['xl/_rels/workbook.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${nombres.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${rel}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`],
+      ...nombres.map((n, i) => {
+        const filas = hojas[n], claves = filas.length ? Object.keys(filas[0]) : [];
+        const titulos = claves.map((k) => k[0].toUpperCase() + k.slice(1).replace(/_/g, ' '));
+        const todas = filas.length ? [titulos, ...filas.map((f) => claves.map((k) => f[k]))] : [['Sin datos']];
+        return [`xl/worksheets/sheet${i + 1}.xml`, `<worksheet xmlns="${ns}"><cols><col min="1" max="20" width="22" customWidth="1"/></cols><sheetData>${todas.map((f) => `<row>${f.map(celda).join('')}</row>`).join('')}</sheetData></worksheet>`];
+      })
+    ];
+    const partes = [], indice = [];
+    const bytes = (...campos) => { const v = []; for (const [n, tam] of campos) for (let i = 0; i < tam; i++) v.push((n >>> (8 * i)) & 255); return new Uint8Array(v); };
+    let pos = 0;
+    for (const [nombre, contenido] of archivos) {
+      const n = new TextEncoder().encode(nombre), d = new TextEncoder().encode(contenido);
+      const comun = [[20, 2], [0x0800, 2], [0, 2], [0, 2], [0x21, 2], [crc(d), 4], [d.length, 4], [d.length, 4], [n.length, 2], [0, 2]];
+      partes.push(bytes([0x04034b50, 4], ...comun), n, d);
+      indice.push(bytes([0x02014b50, 4], [20, 2], ...comun, [0, 2], [0, 2], [0, 2], [0, 4], [pos, 4]), n);
+      pos += 30 + n.length + d.length;
+    }
+    const largo = indice.reduce((t, x) => t + x.length, 0);
+    return new Blob([...partes, ...indice, bytes([0x06054b50, 4], [0, 4], [archivos.length, 2], [archivos.length, 2], [largo, 4], [pos, 4], [0, 2])],
+      { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
+  async function descargarRespaldo() {
+    const hojas = await api('respaldo');
+    // El registro de casa se guarda junto; aquí se reparte en columnas
+    const integrantes = [];
+    hojas['Registros de casa'] = hojas['Registros de casa'].map(({ datos, ...r }) => {
+      const d = JSON.parse(datos);
+      for (const i of d.integrantes || []) integrantes.push({ casa: r.casa, anio: r.anio, cuatrimestre: r.cuatrimestre, nombre: i.nombre, telefono: i.telefono,
+        ultima_visita: i.visita, leccion: i.leccion, renovarte: i.renovarte, sirve: i.sirve });
+      return { ...r, guias: (d.guias || []).map((g) => [g.nombre, g.telefono, g.ministerio].filter(Boolean).join(', ')).join(' / '),
+        zona: d.zona, apertura: d.apertura, dia: d.dia, hora: d.hora, canton: d.canton, distrito: d.distrito, direccion: d.direccion,
+        anfitrion: d.anfitrion, telefono_anfitrion: d.anfitrion_tel, notas: d.notas };
+    });
+    hojas['Registro integrantes'] = integrantes;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(libroExcel(hojas));
+    a.download = `respaldo-red-de-vida-${iso()}.xlsx`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    aviso('Respaldo descargado');
+  }
+
+  // Botones para llamar o escribir. Los números de 8 dígitos son de Costa Rica.
+  function contactar(p) {
+    let n = String(p.telefono || '').replace(/\D/g, '');
+    if (n.length === 8) n = '506' + n;
+    if (n.length < 10 || n.length > 15) return '';
+    const saludo = `Hola ${p.nombre.trim().split(/\s+/)[0]}, le saluda ${yo.nombre.split(' ')[0]} de la Iglesia Casa de Comunión. ¡Qué alegría conocerle! ¿Cómo está?`;
+    return `<span class="contacto"><a class="boton chico whatsapp" href="https://wa.me/${n}?text=${encodeURIComponent(saludo)}" target="_blank" rel="noopener">WhatsApp</a>
+      <a class="boton chico" href="tel:+${n}">Llamar</a></span>`;
+  }
+
   function imprimirRegistro(d, meta) {
     const celda = (t, v, n = 1) => `<td colspan="${n}"><b>${t}:</b> ${esc(v)}</td>`;
     const titulo = (t) => `<tr><th colspan="6">${t}</th></tr>`;
@@ -401,7 +468,8 @@
       return [`${cabeza('Hola, <span class="color">' + esc(yo.nombre.split(' ')[0]) + '</span>', resumen
         ? `<button class="boton" data-rango="cuatri" aria-pressed="${rangoStats === 'cuatri'}">Este cuatrimestre</button>
           <button class="boton" data-rango="todo" aria-pressed="${rangoStats === 'todo'}">Todo</button>
-          <button class="boton" data-imprimir="1">Imprimir / PDF</button>` : '')}
+          <button class="boton" data-imprimir="1">Imprimir / PDF</button>
+          ${yo.rol === 'gestor' ? '' : '<button class="boton" data-respaldo="1">Descargar respaldo</button>'}` : '')}
         ${panel}
         <div class="rejilla" style="margin-top:14px">${cifra(activas.length, 'Casas de Comunión')}${cifra(recientes.length, 'Reportes en los últimos 7 días')}
           ${cifra(personas.filter((p) => p.estado === 'seguimiento').length, 'Personas en seguimiento')}</div>
@@ -414,6 +482,7 @@
       (c) => {
         alClic(c, 'reportar', (id) => { casaElegida = id; fechaElegida = iso(); location.hash = 'reportes'; });
         alClic(c, 'rango', (r) => { rangoStats = r; return pintar(); });
+        alClic(c, 'respaldo', descargarRespaldo);
         alClic(c, 'imprimir', () => {
           $('#hoja').innerHTML = `<div class="vertical informe"><h1>ESTADÍSTICAS DE RED DE VIDA</h1>
             <p>${rangoStats === 'cuatri' ? `${NOMBRES_CUATRI[n]} ${new Date().getFullYear()}` : 'Todo el historial'} · generado el ${fecha(iso())}</p>${panel}</div>`;
@@ -629,6 +698,7 @@
       return [`${cabeza('Personas nuevas', '<button class="boton lleno" data-nueva="1">Registrar persona</button>')}
         <div class="filas">${gente.map((p) => `<div class="fila"><div><span class="suave">${consecutivo(p)}</span> <b>${esc(p.nombre)}</b> ${chip(p)}
           <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · límite ${fecha(p.fecha_limite)} · ${p.notas} ${p.notas === 1 ? 'reporte' : 'reportes'}</div></div>
+          ${p.estado === 'retirada' ? '' : contactar(p)}
           <button class="boton chico ${p.estado === 'seguimiento' ? 'lleno' : ''}" data-notas="${p.id}">${p.estado === 'seguimiento' ? 'Enviar reporte' : 'Historial'}</button>
           <button class="boton chico" data-editar="${p.id}">Editar</button>
           <button class="boton chico" data-imprimir="${p.id}">Imprimir</button></div>`).join('') || vacio('No hay personas registradas.')}</div>`,

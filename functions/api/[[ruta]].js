@@ -1,5 +1,5 @@
 // API de Red de Vida (Cloudflare Pages Functions + D1). Todos los permisos se deciden aquí.
-import { enviar, enviarRecuperacion, recordatorios, faltanDatos, BUZON } from '../_avisos.js';
+import { enviar, enviarRecuperacion, revisar, faltanDatos, BUZON } from '../_avisos.js';
 
 const ROLES = ['admin', 'pastor', 'encargado', 'gestor', 'guia'];
 const VEN_TODO = ['admin', 'pastor', 'gestor'];
@@ -133,11 +133,13 @@ async function atender(request, env, avisar) {
     }
     const enviados = Array.isArray(b.enviados) ? b.enviados.slice(0, 100) : [];
     if (enviados.length) await db.batch(enviados.map((x) => db.prepare('DELETE FROM cola_correos WHERE id = ?').bind(String(x))));
+    // Esta consulta llega cada 5 minutos, así que también sirve de reloj para los recordatorios
+    await revisar(env).catch((e) => console.error(e));
     // Los avisos de más de tres días ya no se envían
     await db.prepare('DELETE FROM cola_correos WHERE creado < ?').bind(Date.now() - 3 * 864e5).run();
     return json({ correos: (await db.prepare('SELECT id, para, asunto, html FROM cola_correos ORDER BY creado LIMIT 40').all()).results });
   }
-  if (recurso === 'recordatorios' && m === 'POST') return json({ enviados: await recordatorios(env) });
+  if (recurso === 'recordatorios' && m === 'POST') return json({ enviados: await revisar(env) });
   if (recurso === 'estado') {
     const { n } = await db.prepare('SELECT COUNT(*) AS n FROM usuarios').first();
     return json({ sinUsuarios: n === 0 });
@@ -231,6 +233,40 @@ async function atender(request, env, avisar) {
     return abrirSesion(db, { ...u, debe_cambiar: 0 });
   }
   exigir(!u.debe_cambiar, 'Primero cambie su contraseña temporal.', 403);
+
+  // ---------- Respaldo ----------
+  // Sin contraseñas, sesiones ni enlaces de recuperación
+  if (recurso === 'respaldo' && m === 'GET') {
+    exigir(['admin', 'pastor'].includes(u.rol), 'No tiene permiso.', 403);
+    const hora = (c) => `datetime(${c} / 1000, 'unixepoch', '-6 hours')`;
+    const hojas = {
+      'Usuarios': `SELECT nombre, correo, rol, CASE activo WHEN 1 THEN 'sí' ELSE 'no' END AS activo FROM usuarios ORDER BY nombre`,
+      'Casas': `SELECT c.nombre, c.sede, g.nombre AS guia, g2.nombre AS segundo_guia, e.nombre AS encargado, c.dia, c.hora, c.direccion,
+        CASE c.activa WHEN 1 THEN 'sí' ELSE 'no' END AS activa FROM casas c LEFT JOIN usuarios g ON g.id = c.guia_id
+        LEFT JOIN usuarios g2 ON g2.id = c.guia2_id LEFT JOIN usuarios e ON e.id = c.encargado_id ORDER BY c.nombre`,
+      'Integrantes': `SELECT c.nombre AS casa, i.nombre, i.telefono, CASE i.activo WHEN 1 THEN 'sí' ELSE 'no' END AS activo
+        FROM integrantes i JOIN casas c ON c.id = i.casa_id ORDER BY c.nombre, i.nombre`,
+      'Reportes': `SELECT c.nombre AS casa, r.fecha, r.ofrenda, r.visitas, r.tema, r.observaciones, x.nombre AS enviado_por
+        FROM reportes r JOIN casas c ON c.id = r.casa_id LEFT JOIN usuarios x ON x.id = r.creado_por ORDER BY r.fecha, c.nombre`,
+      'Asistencias': `SELECT c.nombre AS casa, r.fecha, i.nombre AS integrante, a.estado, a.motivo FROM asistencias a
+        JOIN reportes r ON r.id = a.reporte_id JOIN casas c ON c.id = r.casa_id JOIN integrantes i ON i.id = a.integrante_id ORDER BY r.fecha, c.nombre, i.nombre`,
+      'Personas nuevas': `SELECT p.numero, p.nombre, p.telefono, p.direccion, p.actividad, p.fecha_ingreso, p.fecha_limite, p.estado,
+        g.nombre AS guia, g2.nombre AS segundo_guia FROM personas p LEFT JOIN usuarios g ON g.id = p.guia_id LEFT JOIN usuarios g2 ON g2.id = p.guia2_id ORDER BY p.numero`,
+      'Seguimientos': `SELECT p.numero, p.nombre AS persona, s.fecha, s.tipo, s.nota, s.resultado, x.nombre AS realizado_por
+        FROM seguimientos s JOIN personas p ON p.id = s.persona_id LEFT JOIN usuarios x ON x.id = s.usuario_id ORDER BY p.numero, s.fecha`,
+      'Supervisiones': `SELECT c.nombre AS casa, s.fecha, x.nombre AS superviso, s.positivas, s.negativas, s.mejoras, y.nombre AS aprobada_por
+        FROM supervisiones s JOIN casas c ON c.id = s.casa_id LEFT JOIN usuarios x ON x.id = s.usuario_id LEFT JOIN usuarios y ON y.id = s.aprobada_por ORDER BY s.fecha`,
+      'Enterados': `SELECT c.nombre AS casa, s.fecha AS supervision, x.nombre, ${hora('e.fecha')} AS confirmado FROM enterados e
+        JOIN supervisiones s ON s.id = e.supervision_id JOIN casas c ON c.id = s.casa_id JOIN usuarios x ON x.id = e.usuario_id ORDER BY s.fecha`,
+      'Registros de casa': `SELECT c.nombre AS casa, r.anio, r.cuatri + 1 AS cuatrimestre, r.fecha_entrega, r.fecha_recibido, r.datos
+        FROM registros r JOIN casas c ON c.id = r.casa_id ORDER BY r.anio, r.cuatri, c.nombre`,
+      'Cronograma': `SELECT a.fecha, a.hora, a.titulo, a.tipo, COALESCE(c.nombre, 'General') AS para, a.lugar
+        FROM actividades a LEFT JOIN casas c ON c.id = a.casa_id ORDER BY a.fecha, a.hora`
+    };
+    const nombres = Object.keys(hojas);
+    const filas = await db.batch(nombres.map((n) => db.prepare(hojas[n])));
+    return json(Object.fromEntries(nombres.map((n, i) => [n, filas[i].results])));
+  }
 
   if (recurso === 'probar-correo' && m === 'POST') {
     exigir(u.rol === 'admin', 'Solo un administrador puede probar el correo.', 403);

@@ -1,5 +1,5 @@
 # A las 8, 11, 14, 17 y 20 h (Costa Rica) pide a la plataforma que envíe los recordatorios pendientes.
-# Repetir no duplica avisos; varias veces al día permite vigilar el plazo de 48 horas.
+# Es un respaldo: la plataforma también los revisa cada hora cuando Google consulta la cola de correos.
 name: Recordatorios
 on:
   schedule:

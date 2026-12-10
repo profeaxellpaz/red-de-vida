@@ -22,6 +22,10 @@ h2 { font-size: 1.25rem; letter-spacing: -.02em; }
 .boton.lleno { background: var(--degradado); color: #fff; border: 0; }
 .boton.chico { padding: 7px 14px; font-size: .8rem; }
 .boton:disabled { opacity: .5; }
+a.boton { color: inherit; text-decoration: none; }
+.boton.whatsapp { border-color: #25a366; }
+.contacto { display: inline-flex; gap: 8px; }
+@media (max-width: 700px) { .contacto { flex-basis: 100%; } }
 
 label { display: block; font-size: .8rem; font-weight: 700; color: var(--suave); margin: 14px 0 6px; }
 input, select, textarea { width: 100%; font: inherit; color: var(--texto); background: var(--campo); border: 1px solid var(--linea);

@@ -63,6 +63,24 @@ export async function enviar(env, mensajes) {
   return true;
 }
 
+// Revisa los recordatorios una sola vez por hora, entre las 8 y las 20 h de Costa Rica. La llaman la
+// consulta de correos (cada 5 minutos) y la tarea de GitHub: la primera que llegue en la hora hace el trabajo.
+export async function revisar(env) {
+  const ahora = new Date(Date.now() - 6 * 36e5).toISOString();
+  const hora = Number(ahora.slice(11, 13));
+  if (hora < 8 || hora > 20) return 0;
+  const clave = `revision:${ahora.slice(0, 13)}`;
+  const nueva = await env.DB.prepare('INSERT OR IGNORE INTO envios (clave, fecha) VALUES (?, ?)').bind(clave, ahora.slice(0, 10)).run();
+  if (!nueva.meta.changes) return 0;
+  try {
+    return await recordatorios(env);
+  } catch (e) {
+    // Si falla, se libera la hora para volver a intentarlo
+    await env.DB.prepare('DELETE FROM envios WHERE clave = ?').bind(clave).run();
+    throw e;
+  }
+}
+
 // Se puede llamar muchas veces: la tabla "envios" impide repetir un recordatorio.
 // Lo que no se cumple sube de nivel: al encargado a los 2 días y al pastor a los 5.
 export async function recordatorios(env) {
