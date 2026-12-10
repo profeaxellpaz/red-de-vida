@@ -51,6 +51,24 @@ async function exigirCasa(db, u, casaId) {
   exigir(casa, 'No tiene acceso a esa casa.', 403);
   return casa;
 }
+// Integrantes activos que faltaron en las últimas 3 reuniones reportadas (o más) en que se les marcó
+const FALTAS = 3;
+async function sinLlegar(db, casaIds) {
+  const filas = (await db.prepare(`SELECT i.id, i.nombre, i.telefono, i.casa_id, c.nombre AS casa, r.fecha, a.estado
+    FROM asistencias a JOIN reportes r ON r.id = a.reporte_id JOIN integrantes i ON i.id = a.integrante_id AND i.casa_id = r.casa_id
+    JOIN casas c ON c.id = i.casa_id WHERE i.activo = 1 AND c.activa = 1 AND i.casa_id IN (SELECT value FROM json_each(?))
+    ORDER BY i.id, r.fecha DESC`).bind(JSON.stringify(casaIds)).all()).results;
+  const rachas = new Map();
+  for (const { fecha, estado, ...i } of filas) {
+    const x = rachas.get(i.id) || { ...i, faltas: 0, justificadas: 0, desde: '', cortada: false };
+    rachas.set(i.id, x);
+    if (x.cortada || estado === 'presente') { x.cortada = true; continue; }
+    x.faltas++;
+    if (estado === 'justificado') x.justificadas++;
+    x.desde = fecha;
+  }
+  return [...rachas.values()].filter((x) => x.faltas >= FALTAS).map(({ cortada, ...x }) => x).sort((a, b) => b.faltas - a.faltas);
+}
 async function personasDe(db, u) {
   const filtro = VEN_TODO.includes(u.rol) ? ''
     : u.rol === 'encargado' ? 'WHERE ?1 IN (p.guia_id, p.guia2_id) OR EXISTS (SELECT 1 FROM casas c WHERE c.encargado_id = ?1 AND (p.guia_id IN (c.guia_id, c.guia2_id) OR p.guia2_id IN (c.guia_id, c.guia2_id)))'
@@ -362,6 +380,10 @@ async function atender(request, env, avisar) {
   }
 
   // ---------- Reporte semanal ----------
+  if (recurso === 'inasistencias' && m === 'GET') {
+    return json(await sinLlegar(db, (await casasDe(db, u)).map((c) => c.id)));
+  }
+
   if (recurso === 'reportes') {
     if (m === 'GET') {
       const visibles = new Set((await casasDe(db, u)).map((c) => c.id));
@@ -399,7 +421,16 @@ async function atender(request, env, avisar) {
       ...lista.map((a) => db.prepare('INSERT OR REPLACE INTO asistencias VALUES (?,?,?,?)')
         .bind(rid, a.integrante_id, a.estado, texto(a.motivo)))
     ]);
-    const casa = await db.prepare('SELECT nombre, encargado_id FROM casas WHERE id = ?').bind(b.casa_id).first();
+    const casa = await db.prepare('SELECT nombre, encargado_id, guia_id, guia2_id FROM casas WHERE id = ?').bind(b.casa_id).first();
+    // Alerta por 3 faltas seguidas: una sola vez por cada racha
+    const marcados = new Set(lista.map((a) => a.integrante_id));
+    const alertas = [];
+    for (const x of (await sinLlegar(db, [b.casa_id])).filter((x) => marcados.has(x.id))) {
+      const nueva = await db.prepare('INSERT OR IGNORE INTO envios (clave, fecha) VALUES (?, ?)').bind(`inasistencia:${x.id}:${x.desde}`, b.fecha).run();
+      if (nueva.meta.changes) alertas.push(`${x.nombre} ha faltado ${x.faltas} reuniones seguidas (desde el ${x.desde}${x.justificadas ? `, ${x.justificadas} con justificación` : ''}).`);
+    }
+    if (alertas.length) avisar({ usuarios: [casa.guia_id, casa.guia2_id, casa.encargado_id], vista: 'inicio', asunto: `No están llegando: ${casa.nombre}`,
+      lineas: [...alertas, 'Conviene llamarles o visitarles.'] });
     if (!previo) {
       const presentes = lista.filter((a) => a.estado === 'presente').length;
       avisar({ usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], vista: 'reportes', asunto: `Reporte recibido: ${casa.nombre}`,

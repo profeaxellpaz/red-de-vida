@@ -287,11 +287,11 @@
   }
 
   // Botones para llamar o escribir. Los números de 8 dígitos son de Costa Rica.
-  function contactar(p) {
+  function contactar(p, mensaje = '¡Qué alegría conocerle! ¿Cómo está?') {
     let n = String(p.telefono || '').replace(/\D/g, '');
     if (n.length === 8) n = '506' + n;
     if (n.length < 10 || n.length > 15) return '';
-    const saludo = `Hola ${p.nombre.trim().split(/\s+/)[0]}, le saluda ${yo.nombre.split(' ')[0]} de la Iglesia Casa de Comunión. ¡Qué alegría conocerle! ¿Cómo está?`;
+    const saludo = `Hola ${p.nombre.trim().split(/\s+/)[0]}, le saluda ${yo.nombre.split(' ')[0]} de la Iglesia Casa de Comunión. ${mensaje}`;
     return `<span class="contacto"><a class="boton chico whatsapp" href="https://wa.me/${n}?text=${encodeURIComponent(saludo)}" target="_blank" rel="noopener">WhatsApp</a>
       <a class="boton chico" href="tel:+${n}">Llamar</a></span>`;
   }
@@ -453,7 +453,7 @@
       }];
     },
     async inicio() {
-      const [casas, personas, reportes] = await Promise.all([api('casas'), api('personas'), api('reportes')]);
+      const [casas, personas, reportes, ausentes] = await Promise.all([api('casas'), api('personas'), api('reportes'), api('inasistencias')]);
       const semana = mas(iso(), -6);
       const recientes = reportes.filter((r) => r.fecha >= semana);
       const activas = casas.filter((c) => c.activa);
@@ -476,6 +476,10 @@
         <h2 style="margin:28px 0 12px">Reportes pendientes</h2>
         <div class="filas">${pendientes.map((c) => `<div class="fila"><div><b>${esc(c.nombre)}</b><div class="suave">${esc(c.guia || 'Sin guía')}</div></div>
           <button class="boton chico lleno" data-reportar="${c.id}">Hacer reporte</button></div>`).join('') || vacio('No hay reportes pendientes.')}</div>
+        <h2 style="margin:28px 0 12px">No están llegando</h2>
+        <div class="filas">${ausentes.map((i) => `<div class="fila"><div><b>${esc(i.nombre)}</b>
+          <div class="suave">${esc(i.casa)} · ${i.faltas} reuniones seguidas, desde ${fecha(i.desde)}${i.justificadas ? ` · ${i.justificadas} ${i.justificadas === 1 ? 'justificada' : 'justificadas'}` : ''}</div></div>
+          ${contactar(i, 'Le hemos extrañado en la casa de comunión. ¿Cómo está?')}</div>`).join('') || vacio('Nadie ha faltado 3 reuniones seguidas.')}</div>
         <h2 style="margin:28px 0 12px">Seguimientos vencidos</h2>
         <div class="filas">${vencidas.map((p) => `<a class="fila" href="#personas" style="color:inherit;text-decoration:none"><div><b>${esc(p.nombre)}</b>
           <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · ${sinVisita(p) ? 'sin primera visita en 48 horas' : 'venció ' + fecha(p.fecha_limite)}</div></div><span class="chip rojo">Vencido</span></a>`).join('') || vacio('Ningún seguimiento vencido.')}</div>`,
