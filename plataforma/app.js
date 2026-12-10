@@ -11,7 +11,7 @@
   const colones = (n) => '₡' + Number(n || 0).toLocaleString('es-CR');
   const ROLES = { admin: 'Administrador', pastor: 'Pastor', encargado: 'Encargado', gestor: 'Gestor / Secretario', guia: 'Guía / Líder' };
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
-  const TIPOS = { casa: 'Casa de Comunión', pesca: 'Pesca', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
+  const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', pesca: 'Pesca', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
   // Preferencias de este dispositivo: tema y menú lateral
   const preferencia = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
