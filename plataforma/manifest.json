@@ -1,0 +1,25 @@
+{
+  "name": "Red de Vida — Casa de Comunión",
+  "short_name": "Red de Vida",
+  "description": "Casas de Comunión de la Iglesia Casa de Comunión. Necesita internet.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#07080f",
+  "theme_color": "#07080f",
+  "lang": "es-CR",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

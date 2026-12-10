@@ -269,7 +269,7 @@ async function atender(request, env, avisar) {
         FROM reportes r JOIN casas c ON c.id = r.casa_id LEFT JOIN usuarios x ON x.id = r.creado_por ORDER BY r.fecha, c.nombre`,
       'Asistencias': `SELECT c.nombre AS casa, r.fecha, i.nombre AS integrante, a.estado, a.motivo FROM asistencias a
         JOIN reportes r ON r.id = a.reporte_id JOIN casas c ON c.id = r.casa_id JOIN integrantes i ON i.id = a.integrante_id ORDER BY r.fecha, c.nombre, i.nombre`,
-      'Personas nuevas': `SELECT p.numero, p.nombre, p.telefono, p.direccion, p.actividad, p.fecha_ingreso, p.fecha_limite, p.estado,
+      'Personas nuevas': `SELECT p.numero, p.nombre, p.telefono, p.direccion, p.actividad, p.fecha_ingreso, p.fecha_limite, p.estado, p.formacion AS escuela_de_formacion,
         g.nombre AS guia, g2.nombre AS segundo_guia FROM personas p LEFT JOIN usuarios g ON g.id = p.guia_id LEFT JOIN usuarios g2 ON g2.id = p.guia2_id ORDER BY p.numero`,
       'Seguimientos': `SELECT p.numero, p.nombre AS persona, s.fecha, s.tipo, s.nota, s.resultado, x.nombre AS realizado_por
         FROM seguimientos s JOIN personas p ON p.id = s.persona_id LEFT JOIN usuarios x ON x.id = s.usuario_id ORDER BY p.numero, s.fecha`,
@@ -500,12 +500,14 @@ async function atender(request, env, avisar) {
     }
     if (!guia) { guia = guia2; guia2 = null; }
     exigir(!guia2 || guia2 !== guia, 'Elija dos guías distintos.');
-    const datos = [nombre, texto(b.telefono, 30), texto(b.direccion), texto(b.actividad), b.fecha_ingreso, guia, guia2, b.fecha_limite, estado];
+    const formacion = b.formacion || null;
+    exigir(!formacion || (esFecha(formacion) && formacion <= hoyCR()), 'La fecha de la Escuela de Formación no puede ser futura.');
+    const datos = [nombre, texto(b.telefono, 30), texto(b.direccion), texto(b.actividad), b.fecha_ingreso, guia, guia2, b.fecha_limite, estado, formacion];
     if (id) {
-      await db.prepare('UPDATE personas SET nombre=?,telefono=?,direccion=?,actividad=?,fecha_ingreso=?,guia_id=?,guia2_id=?,fecha_limite=?,estado=? WHERE id=?')
+      await db.prepare('UPDATE personas SET nombre=?,telefono=?,direccion=?,actividad=?,fecha_ingreso=?,guia_id=?,guia2_id=?,fecha_limite=?,estado=?,formacion=? WHERE id=?')
         .bind(...datos, id).run();
     } else {
-      await db.prepare('INSERT INTO personas (nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,guia2_id,fecha_limite,estado,id,creado,numero) VALUES (?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(numero), 0) + 1 FROM personas))')
+      await db.prepare('INSERT INTO personas (nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,guia2_id,fecha_limite,estado,formacion,id,creado,numero) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(numero), 0) + 1 FROM personas))')
         .bind(...datos, uid(), Date.now()).run();
     }
     const nuevos = [guia, guia2].filter((g) => g && g !== u.id && g !== previa?.guia_id && g !== previa?.guia2_id);

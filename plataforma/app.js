@@ -23,6 +23,10 @@
   const menuVisible = (si) => { document.body.classList.toggle('sin-menu', !si); preferencia('menu', si ? 'si' : 'no'); };
   aplicarTema(preferencia('tema') === 'claro' ? 'claro' : 'oscuro');
   document.body.classList.toggle('sin-menu', preferencia('menu') === 'no');
+  // Android ofrece instalar con un botón; en iPhone se hace desde el menú Compartir
+  let instalador = null;
+  const instalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); instalador = e; });
   const veTodo = () => ['admin', 'pastor', 'gestor'].includes(yo.rol);
 
   async function api(ruta, metodo = 'GET', datos) {
@@ -163,13 +167,19 @@
         .map(([k, [i, t]]) => `<a href="#${k}"><span aria-hidden="true">${i}</span>${t}</a>`).join('')}</nav>
       <div class="cuenta"><span>${esc(yo.nombre)}<br><span class="suave">${ROLES[yo.rol]}</span><br></span>
         <button class="boton chico" id="tema"></button><button class="boton chico" id="ocultarMenu">⟨ Ocultar menú</button>
-        <button class="boton chico" id="miClave">Contraseña</button><button class="boton chico" id="salir">Salir</button></div>
+        ${instalada() ? '' : '<button class="boton chico" id="instalar">Instalar app</button>'}<button class="boton chico" id="miClave">Contraseña</button><button class="boton chico" id="salir">Salir</button></div>
       </aside><button class="boton mostrar-menu" id="mostrarMenu" aria-label="Mostrar menú" title="Mostrar menú">☰</button><a class="boton campana flotante" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a><main id="vista"></main></div>`;
     aplicarTema(document.documentElement.dataset.tema);
     $('#tema').onclick = () => { const t = document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro'; preferencia('tema', t); aplicarTema(t); };
     $('#ocultarMenu').onclick = () => menuVisible(false);
     $('#mostrarMenu').onclick = () => menuVisible(true);
     $('#salir').onclick = intentar(async () => { await api('salir', 'POST', {}); yo = null; pantallaAcceso(); });
+    if ($('#instalar')) $('#instalar').onclick = intentar(async () => {
+      if (instalador) { instalador.prompt(); instalador = null; return; }
+      ventana('Instalar Red de Vida en el celular', `<p><b>iPhone:</b> abra esta página en Safari, toque el botón Compartir (el cuadro con la flecha) y elija "Agregar a inicio".</p>
+        <p style="margin-top:12px"><b>Android:</b> abra esta página en Chrome, toque los tres puntos y elija "Instalar aplicación" o "Agregar a la pantalla principal".</p>
+        <p class="suave" style="margin-top:12px">Queda con su ícono, como las demás aplicaciones. Necesita internet para funcionar.</p>`);
+    });
     $('#miClave').onclick = () => ventana('Cambiar contraseña',
       campo('actual', 'Contraseña actual', '', 'type="password" required autocomplete="current-password"')
       + campo('nueva', 'Contraseña nueva', '', 'type="password" required minlength="8" autocomplete="new-password"'),
@@ -358,7 +368,7 @@
       <tr>${celda('Dirección o barrio', p.direccion, 3)}</tr>
       <tr>${celda('Actividad en la que llegó', p.actividad, 2)}${celda('Fecha de ingreso', p.fecha_ingreso)}</tr>
       <tr>${celda('Guía', [p.guia, p.guia2].filter(Boolean).join(' y '), 2)}${celda('Reporte antes del', p.fecha_limite)}</tr>
-      <tr>${celda('Estado', ESTADOS_PERSONA[p.estado], 3)}</tr></table>
+      <tr>${celda('Estado', ESTADOS_PERSONA[p.estado], 2)}${celda('Escuela de Formación desde', p.formacion)}</tr></table>
       <table><tr><th>Fecha</th><th>Visita o llamada</th><th>Qué se hizo y cómo está la persona</th><th>Resultado</th><th>Realizado por</th></tr>
       ${filas.map((n) => `<tr class="alta"><td>${esc(n.fecha)}</td><td>${n.tipo === 'llamada' ? 'Llamada' : n.tipo === 'visita' ? 'Visita' : ''}</td><td>${esc(n.nota)}</td><td>${RESULTADO[n.resultado] || ''}</td><td>${esc(n.autor)}</td></tr>`).join('')}
       </table></div>`;
@@ -422,6 +432,10 @@
     const integradas = gente.filter((p) => p.estado === 'integrada').length;
     const fuera = gente.filter((p) => p.estado === 'retirada').length;
     const atrasadas = con.filter((p) => p.fecha_limite < iso()).length;
+    // Cada paso incluye a quienes ya pasaron al siguiente
+    const enEscuela = gente.filter((p) => p.formacion).length;
+    const enCasa = gente.filter((p) => p.estado === 'integrada' || p.formacion).length;
+    const contactadas = gente.filter((p) => p.contacto || p.estado === 'integrada' || p.formacion).length;
     const cifra = (n, t) => `<div class="tarjeta"><div class="cifra color">${n}</div><div class="suave">${t}</div></div>`;
     const caja = (t, cuerpo) => `<section class="tarjeta"><h3>${t}</h3>${cuerpo}</section>`;
 
@@ -453,6 +467,8 @@
         ${caja('Estado de las personas nuevas', barras([['Con seguimiento', con.length, 'bien'], ['Sin contacto, en plazo', sin.length - tarde.length, 'alerta'],
           ['Sin contacto, más de 48 h', tarde.length, 'mal'], ['Integradas', integradas], ['No continúan', fuera, 'neutro']])
           + `<p class="suave">Con seguimiento y fecha límite vencida: ${atrasadas}</p>`)}
+        ${caja('Avance de las personas nuevas', barras([['Registradas', gente.length], ['Visitadas o llamadas', contactadas],
+          ['Integradas a una casa', enCasa], ['En Escuela de Formación', enEscuela, 'bien']]))}
         ${caja('Personas nuevas por mes', columnas(meses))}
         ${caja('Asistencia por semana (presentes)', columnas(semanas))}
         ${caja('Registro de casas, cuatrimestre actual', barras(estados))}
@@ -708,7 +724,8 @@
            <div>${campo('fecha_limite', 'Reporte de seguimiento antes del', p.fecha_limite || mas(iso(), 30), 'type="date" required')}</div></div>`
         + (veTodo() ? lista('guia_id', 'Guía asignado', guias('Sin asignar'), p.guia_id) + lista('guia2_id', 'Segundo guía (opcional)', guias('Ninguno'), p.guia2_id)
           : !p.id && mia ? lista('guia2_id', 'Compartir con el otro guía de la casa', [[mia.id, mia.nombre], ['', 'Solo conmigo']], mia.id) : '')
-        + lista('estado', 'Estado', [['seguimiento', 'En seguimiento'], ['integrada', 'Integrada'], ['retirada', 'No continúa']], p.estado),
+        + lista('estado', 'Estado', [['seguimiento', 'En seguimiento'], ['integrada', 'Integrada'], ['retirada', 'No continúa']], p.estado)
+        + campo('formacion', 'Inició la Escuela de Formación (dejar vacío si aún no)', p.formacion || '', `type="date" max="${iso()}"`),
           (d) => api(p.id ? 'personas/' + p.id : 'personas', 'POST', d));
         // Al elegir un guía se propone el otro guía de su casa
         const primero = $('[name=guia_id]', form);
@@ -734,7 +751,7 @@
         : p.fecha_limite < iso() ? '<span class="chip rojo">Vencido</span>' : '<span class="chip oro">En seguimiento</span>';
       return [`${cabeza('Personas nuevas', '<button class="boton lleno" data-nueva="1">Registrar persona</button>')}
         ${gente.length ? buscador('personas', 'Buscar por nombre, teléfono, guía o número') : ''}
-        <div class="filas">${gente.map((p) => `<div class="fila" data-buscar="${esc([consecutivo(p), p.nombre, p.telefono, p.direccion, p.actividad, p.guia, p.guia2].join(' | '))}"><div><span class="suave">${consecutivo(p)}</span> <b>${esc(p.nombre)}</b> ${chip(p)}
+        <div class="filas">${gente.map((p) => `<div class="fila" data-buscar="${esc([consecutivo(p), p.nombre, p.telefono, p.direccion, p.actividad, p.guia, p.guia2].join(' | '))}"><div><span class="suave">${consecutivo(p)}</span> <b>${esc(p.nombre)}</b> ${chip(p)}${p.formacion ? ' <span class="chip verde">Escuela de Formación</span>' : ''}
           <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · límite ${fecha(p.fecha_limite)} · ${p.notas} ${p.notas === 1 ? 'reporte' : 'reportes'}</div></div>
           ${p.estado === 'retirada' ? '' : contactar(p)}
           <button class="boton chico ${p.estado === 'seguimiento' ? 'lleno' : ''}" data-notas="${p.id}">${p.estado === 'seguimiento' ? 'Enviar reporte' : 'Historial'}</button>

@@ -4,6 +4,6 @@ fs.rmSync('dist', { recursive: true, force: true });
 fs.cpSync('portada', 'dist', { recursive: true });
 fs.cpSync('plataforma', 'dist/red-de-vida', { recursive: true });
 // service-worker.js desinstala el de la app anterior en los dispositivos que lo tengan
-for (const item of ['manifest.json', 'service-worker.js', 'icons']) {
+for (const item of ['service-worker.js']) {
   fs.cpSync(item, `dist/red-de-vida/${item}`, { recursive: true });
 }

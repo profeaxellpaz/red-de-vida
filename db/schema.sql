@@ -57,3 +57,4 @@ CREATE TABLE IF NOT EXISTS supervisiones (id TEXT PRIMARY KEY, casa_id TEXT NOT 
 CREATE TABLE IF NOT EXISTS enterados (supervision_id TEXT NOT NULL, usuario_id TEXT NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (supervision_id, usuario_id));
 ALTER TABLE supervisiones ADD COLUMN aprobada INTEGER;
 ALTER TABLE supervisiones ADD COLUMN aprobada_por TEXT;
+ALTER TABLE personas ADD COLUMN formacion TEXT;
