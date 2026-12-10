@@ -1,5 +1,5 @@
 // API de Red de Vida (Cloudflare Pages Functions + D1). Todos los permisos se deciden aquí.
-import { enviar, recordatorios, BUZON } from '../_avisos.js';
+import { enviar, enviarRecuperacion, recordatorios, BUZON } from '../_avisos.js';
 
 const ROLES = ['admin', 'pastor', 'encargado', 'gestor', 'guia'];
 const VEN_TODO = ['admin', 'pastor', 'gestor'];
@@ -122,11 +122,13 @@ async function atender(request, env, avisar) {
   // ---------- Sin sesión ----------
   // Cola de correos: la consulta el script de Google con la clave compartida
   if (recurso === 'cola' && m === 'POST') {
+    // El límite es por origen: quien adivina queda frenado sin detener el correo de la iglesia
     const hora = new Date().toISOString().slice(0, 13);
-    const { n } = await db.prepare("SELECT COUNT(*) AS n FROM envios WHERE clave LIKE 'fallo:%' AND fecha = ?").bind(hora).first();
+    const origen = `fallo:${request.headers.get('cf-connecting-ip') || 'local'}:`;
+    const { n } = await db.prepare('SELECT COUNT(*) AS n FROM envios WHERE substr(clave, 1, ?) = ? AND fecha = ?').bind(origen.length, origen, hora).first();
     exigir(n < 10, 'Demasiados intentos. Espere una hora.', 429);
     if (!env.CORREO_CLAVE || b.clave !== env.CORREO_CLAVE) {
-      await db.prepare('INSERT INTO envios (clave, fecha) VALUES (?, ?)').bind('fallo:' + uid(), hora).run();
+      await db.prepare('INSERT INTO envios (clave, fecha) VALUES (?, ?)').bind(origen + uid(), hora).run();
       throw new Fallo(403, 'Clave incorrecta.');
     }
     const enviados = Array.isArray(b.enviados) ? b.enviados.slice(0, 100) : [];
@@ -164,6 +166,36 @@ async function atender(request, env, avisar) {
     exigir(ok, 'Correo o contraseña incorrectos.', 401);
     await db.prepare('UPDATE usuarios SET intentos = 0, bloqueado_hasta = 0 WHERE id = ?').bind(u.id).run();
     return abrirSesion(db, u);
+  }
+
+  // ---------- Recuperar la contraseña ----------
+  if (recurso === 'recuperar' && m === 'POST') {
+    const x = await db.prepare('SELECT id, nombre, correo FROM usuarios WHERE correo = ? AND activo = 1').bind(texto(b.correo).toLowerCase()).first();
+    // Topes para que nadie agote el correo diario: uno cada 5 minutos y 5 al día por cuenta, 30 al día en total
+    const usados = x && await db.prepare(`SELECT COUNT(*) AS total, SUM(usuario_id = ?1) AS cuenta, SUM(usuario_id = ?1 AND creado > ?2) AS recientes
+      FROM recuperaciones WHERE creado > ?3`).bind(x.id, Date.now() - 5 * 6e4, Date.now() - 864e5).first();
+    if (x && !usados.recientes && (usados.cuenta || 0) < 5 && usados.total < 30) {
+      const token = uid() + uid();
+      await db.batch([
+        db.prepare('DELETE FROM recuperaciones WHERE creado < ?').bind(Date.now() - 864e5),
+        db.prepare('INSERT INTO recuperaciones (token_hash, usuario_id, expira, creado) VALUES (?,?,?,?)').bind(await sha(token), x.id, Date.now() + 30 * 6e4, Date.now())
+      ]);
+      await enviarRecuperacion(env, x, token);
+    }
+    // La respuesta es igual exista o no la cuenta
+    return json({ ok: true });
+  }
+  if (recurso === 'restablecer' && m === 'POST') {
+    const c = await nuevaClave(b.clave);
+    const t = await db.prepare('UPDATE recuperaciones SET expira = 0 WHERE token_hash = ? AND expira > ? RETURNING usuario_id').bind(await sha(String(b.token ?? '')), Date.now()).first();
+    const x = t && await db.prepare('SELECT * FROM usuarios WHERE id = ? AND activo = 1').bind(t.usuario_id).first();
+    exigir(x, 'El enlace ya se usó o venció. Pida uno nuevo.');
+    await db.batch([
+      db.prepare('UPDATE usuarios SET clave_hash = ?, sal = ?, debe_cambiar = 0, intentos = 0, bloqueado_hasta = 0 WHERE id = ?').bind(c.hash, c.sal, x.id),
+      db.prepare('DELETE FROM sesiones WHERE usuario_id = ?').bind(x.id),
+      db.prepare('UPDATE recuperaciones SET expira = 0 WHERE usuario_id = ?').bind(x.id)
+    ]);
+    return abrirSesion(db, { ...x, debe_cambiar: 0 });
   }
 
   // ---------- Con sesión ----------
@@ -453,6 +485,31 @@ async function atender(request, env, avisar) {
         anterior: anterior && JSON.parse(anterior.datos), casa, miembros, guias, editable });
     }
     const d = b.datos || {};
+    // "original" es lo que tenía el formulario al abrirse: lo que no se tocó toma el valor guardado más reciente
+    const o = b.original;
+    if (o && previo && Array.isArray(d.integrantes) && Array.isArray(o.integrantes)) {
+      const actual = JSON.parse(previo.datos);
+      for (const k of ['zona', 'apertura', 'dia', 'hora', 'canton', 'distrito', 'direccion', 'anfitrion', 'anfitrion_tel', 'notas']) {
+        if (texto(d[k], 1000) === texto(o[k], 1000)) d[k] = actual[k] ?? d[k];
+      }
+      // La lista de un cuatrimestre pasado no se mezcla con los integrantes de hoy
+      if (anio * 3 + cuatri >= periodoActual()) {
+        const abiertos = new Map(o.integrantes.filter((i) => i.id).map((i) => [i.id, i]));
+        const propios = new Map(d.integrantes.filter((i) => i.id).map((i) => [i.id, i]));
+        const lista = [];
+        for (const x of miembros) {
+          const mia = propios.get(x.id), antes = abiertos.get(x.id);
+          const guardada = { ...(actual.integrantes || []).find((i) => i.id === x.id), id: x.id, nombre: x.nombre, telefono: x.telefono };
+          if (!mia && antes) continue; // esta persona la quitó
+          if (!mia) { lista.push(guardada); continue; } // la agregó otra persona mientras tanto
+          for (const k of ['nombre', 'telefono', 'visita', 'leccion', 'renovarte', 'sirve']) {
+            if (antes && texto(mia[k]) === texto(antes[k])) mia[k] = guardada[k] ?? mia[k];
+          }
+          lista.push(mia);
+        }
+        d.integrantes = [...lista, ...d.integrantes.filter((i) => !i.id)];
+      }
+    }
     const datos = {};
     for (const k of ['zona', 'apertura', 'dia', 'hora', 'canton', 'distrito', 'direccion', 'anfitrion', 'anfitrion_tel']) datos[k] = texto(d[k]);
     datos.notas = texto(d.notas, 1000);

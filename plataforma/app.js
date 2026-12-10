@@ -32,7 +32,7 @@
       body: datos ? JSON.stringify(datos) : undefined
     });
     const j = await r.json().catch(() => ({ error: 'El servidor no respondió.' }));
-    if (r.status === 401 && yo) { yo = null; pantallaAcceso(); }
+    if (r.status === 401 && yo && ruta !== 'entrar') { reingresar(); throw new Error('Su sesión venció. Ingrese de nuevo y vuelva a guardar.'); }
     if (!r.ok) throw new Error(j.error || 'Error');
     return j;
   }
@@ -93,6 +93,8 @@
       campo('correo', 'Correo', '', 'type="email" required autocomplete="username"')
       + campo('clave', 'Contraseña', '', 'type="password" required autocomplete="current-password"'),
       'Entrar', (d) => entrarCon('entrar', d));
+    $('#app form').insertAdjacentHTML('beforeend', '<button type="button" class="enlace">¿Olvidó su contraseña?</button>');
+    $('#app .enlace').onclick = pantallaRecuperar;
   }
   const pantallaInicial = () => formularioAcceso('Primera configuración', 'Cree la cuenta del administrador principal.',
     campo('codigo', 'Código de instalación', '', 'type="password" required')
@@ -103,6 +105,46 @@
     campo('actual', 'Contraseña actual', '', 'type="password" required autocomplete="current-password"')
     + campo('nueva', 'Contraseña nueva', '', 'type="password" required minlength="8" autocomplete="new-password"'),
     'Guardar', (d) => entrarCon('clave', d));
+
+  function reingresar() {
+    if ($('#reacceso')) return;
+    const anterior = yo.id;
+    const capa = document.createElement('div');
+    capa.id = 'reacceso'; capa.className = 'modal';
+    capa.innerHTML = `<div><h2>Su sesión venció</h2><p class="suave">Ingrese de nuevo. Lo que estaba escribiendo se conserva.</p>
+      <form>${campo('correo', 'Correo', yo.correo, 'type="email" required autocomplete="username"')}${campo('clave', 'Contraseña', '', 'type="password" required autocomplete="current-password"')}
+      <p class="error" role="alert"></p><div class="acciones"><button class="boton lleno">Entrar</button></div></form></div>`;
+    document.body.append(capa);
+    $('form', capa).onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const x = (await api('entrar', 'POST', Object.fromEntries(new FormData(e.target)))).usuario;
+        if (x.id !== anterior || x.debeCambiar) return location.reload();
+        yo = x; capa.remove(); aviso('Listo. Vuelva a presionar Guardar.');
+      } catch (err) { $('.error', capa).textContent = err.message; }
+    };
+  }
+
+  // ---------- Recuperar contraseña ----------
+  function pantallaRecuperar() {
+    formularioAcceso('Recuperar contraseña', 'Le enviaremos un enlace a su correo.',
+      campo('correo', 'Correo', '', 'type="email" required autocomplete="username"'), 'Enviar enlace', async (d) => {
+        await api('recuperar', 'POST', d);
+        formularioAcceso('Revise su correo', 'Si la cuenta existe, el enlace llega en unos 5 minutos. Mire también en Spam. Vence en 30 minutos.',
+          '', 'Volver a ingresar', async () => pantallaAcceso());
+      });
+  }
+  function pantallaRestablecer(token) {
+    formularioAcceso('Contraseña nueva', 'Escríbala dos veces.',
+      campo('clave', 'Contraseña nueva (mínimo 8 caracteres)', '', 'type="password" required minlength="8" autocomplete="new-password"')
+      + campo('repetida', 'Repita la contraseña', '', 'type="password" required minlength="8" autocomplete="new-password"'),
+      'Guardar y entrar', async (d) => {
+        if (d.clave !== d.repetida) throw new Error('Las contraseñas no coinciden.');
+        const x = (await api('restablecer', 'POST', { token, clave: d.clave })).usuario;
+        history.replaceState(null, '', location.pathname);
+        yo = x; await arrancar();
+      });
+  }
 
   // ---------- Vistas ----------
   const VISTAS = {
@@ -318,13 +360,18 @@
         alClic(el, 'agregar', () => { $('#miembros', form).insertAdjacentHTML('beforeend', filaIntegrante()); quitar(); });
         alClic(el, 'imprimir', () => imprimirRegistro(registro.datos, registro));
         alClic(el, 'recibido', async () => { await api(`registros/${registro.id}/recibido`, 'POST', {}); aviso('Marcado como recibido'); await pintar(); });
-        form.onsubmit = intentar(async (e) => {
-          e.preventDefault();
+        const leer = () => {
           const v = Object.fromEntries(new FormData(form));
-          const datos = { ...v,
+          return { ...v,
             guias: [0, 1].map((n) => ({ nombre: v[`g${n}_nombre`], telefono: v[`g${n}_telefono`], ministerio: v[`g${n}_ministerio`] })),
             integrantes: $$('[data-miembro]', form).map((f) => ({ id: f.dataset.miembro, ...Object.fromEntries($$('[data-c]', f).map((x) => [x.dataset.c, x.value])) })) };
-          await api('registros', 'POST', { casa_id: casaElegida, anio: periodo.anio, cuatri: periodo.n, datos });
+        };
+        // setTimeout: el formulario todavía se está colocando en la página
+        let original;
+        setTimeout(() => (original = leer()));
+        form.onsubmit = intentar(async (e) => {
+          e.preventDefault();
+          await api('registros', 'POST', { casa_id: casaElegida, anio: periodo.anio, cuatri: periodo.n, datos: leer(), original });
           aviso('Registro entregado'); await pintar();
         });
       }];
@@ -532,8 +579,10 @@
     }
   };
 
-  addEventListener('hashchange', () => { cerrar(); pintar(); });
+  const tokenDeEnlace = () => location.hash.match(/^#recuperar=([\w-]+)$/)?.[1];
+  addEventListener('hashchange', () => { if (tokenDeEnlace()) return location.reload(); cerrar(); pintar(); });
   (async () => {
+    if (tokenDeEnlace()) return pantallaRestablecer(tokenDeEnlace());
     try { yo = (await api('yo')).usuario; return await arrancar(); } catch (e) { yo = null; }
     try { (await api('estado')).sinUsuarios ? pantallaInicial() : pantallaAcceso(); }
     catch (e) { $('#app').innerHTML = `<div class="acceso">${vacio(e.message)}</div>`; }
