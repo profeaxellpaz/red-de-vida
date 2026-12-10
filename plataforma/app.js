@@ -251,11 +251,14 @@
   const PARTES_SUPERVISION = [['positivas', 'Anotaciones positivas', 'verde'], ['negativas', 'Anotaciones negativas', 'rojo'], ['mejoras', 'Retroalimentación para mejorar', 'oro']];
   const lineas = (t) => esc(t).replace(/\n/g, '<br>');
 
+  const leidoPor = (s) => s.enterados.map((e) => `${e.nombre} (${new Date(e.fecha).toLocaleDateString('es-CR')})`).join(', ');
+
   function imprimirSupervision(s, casa) {
     const celda = (t, v) => `<td><b>${t}:</b> ${esc(v)}</td>`;
     $('#hoja').innerHTML = `<div class="vertical"><h1>REPORTE DE SUPERVISIÓN · CASA DE COMUNIÓN</h1><table>
       <tr>${celda('Casa', s.casa)}${celda('Fecha de la visita', s.fecha)}</tr><tr>${celda('Guía', casa?.guia)}${celda('Supervisó', s.autor)}</tr></table>
       <table>${PARTES_SUPERVISION.map(([k, t]) => `<tr><th>${t}</th></tr><tr class="alta"><td>${lineas(s[k])}</td></tr>`).join('')}</table>
+      ${s.enterados.length ? `<p><b>Enterado:</b> ${esc(leidoPor(s))}</p>` : ''}
       <table><tr class="alta"><td><b>Firma de quien supervisó:</b></td><td><b>Firma de guía(s):</b></td></tr></table></div>`;
     print();
   }
@@ -632,12 +635,15 @@
           <b>${esc(c.nombre)}</b>${ultima(c) ? `<span class="chip verde">${fecha(ultima(c))}</span>` : '<span class="chip">Sin supervisar</span>'}</button>`).join('')}</div>` : ''}
         ${visibles.map((s) => `<article class="tarjeta" style="margin-bottom:14px"><h2>${esc(s.casa)}</h2><p class="suave">${fecha(s.fecha)} · Supervisó: ${esc(s.autor)}</p>
           ${PARTES_SUPERVISION.filter(([k]) => s[k]).map(([k, t, tono]) => `<p style="margin:14px 0 4px"><span class="chip ${tono}">${t}</span></p><p>${lineas(s[k])}</p>`).join('')}
-          <p style="margin-top:14px">${s.editable ? `<button class="boton chico" data-editar="${s.id}">Editar</button> ` : ''}<button class="boton chico" data-imprimir="${s.id}">Imprimir / PDF</button></p></article>`).join('')
+          ${s.enterados.length ? `<p style="margin-top:14px"><span class="chip verde">Enterado: ${esc(leidoPor(s))}</span></p>` : ''}
+          ${s.sinLeer.length ? `<p style="margin-top:8px"><span class="chip">Falta confirmar: ${esc(s.sinLeer.join(', '))}</span></p>` : ''}
+          <p style="margin-top:14px">${s.porConfirmar ? `<button class="boton chico lleno" data-enterado="${s.id}">Enterado</button> ` : ''}${s.editable ? `<button class="boton chico" data-editar="${s.id}">Editar</button> ` : ''}<button class="boton chico" data-imprimir="${s.id}">Imprimir / PDF</button></p></article>`).join('')
           || vacio(puede ? 'Todavía no hay supervisiones registradas.' : 'Todavía no hay supervisiones de su casa.')}`,
       (el) => {
         alClic(el, 'nueva', () => editar({ casa_id: casaSupervisada }));
         alClic(el, 'casa', (id) => { casaSupervisada = casaSupervisada === id ? '' : id; return pintar(); });
         alClic(el, 'editar', (id) => editar(notas.find((s) => s.id === id)));
+        alClic(el, 'enterado', async (id) => { await api(`supervisiones/${id}/enterado`, 'POST', {}); aviso('Confirmado'); await pintar(); });
         alClic(el, 'imprimir', (id) => { const s = notas.find((x) => x.id === id); imprimirSupervision(s, casas.find((c) => c.id === s.casa_id)); });
       }];
     },

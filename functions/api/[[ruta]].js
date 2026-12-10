@@ -572,10 +572,26 @@ async function atender(request, env, avisar) {
     if (m === 'GET') {
       // Pastor, secretaría y administrador ven todas; cada guía, las de sus casas
       const filtro = todo ? '' : 'WHERE c.guia_id = ?1 OR c.guia2_id = ?1';
-      const q = db.prepare(`SELECT s.*, c.nombre AS casa, x.nombre AS autor FROM supervisiones s JOIN casas c ON c.id = s.casa_id
+      const q = db.prepare(`SELECT s.*, c.nombre AS casa, c.guia_id, c.guia2_id, x.nombre AS autor FROM supervisiones s JOIN casas c ON c.id = s.casa_id
         LEFT JOIN usuarios x ON x.id = s.usuario_id ${filtro} ORDER BY s.fecha DESC, s.creado DESC LIMIT 500`);
       const filas = (await (todo ? q : q.bind(u.id)).all()).results;
-      return json(filas.map((s) => ({ ...s, editable: todo && (s.usuario_id === u.id || u.rol === 'admin') })));
+      const leidas = (await db.prepare('SELECT e.supervision_id, e.usuario_id, e.fecha, x.nombre FROM enterados e JOIN usuarios x ON x.id = e.usuario_id').all()).results;
+      const nombres = new Map((await db.prepare('SELECT id, nombre FROM usuarios').all()).results.map((x) => [x.id, x.nombre]));
+      return json(filas.map((s) => {
+        const enterados = leidas.filter((e) => e.supervision_id === s.id);
+        const guias = [s.guia_id, s.guia2_id].filter(Boolean);
+        return { ...s, enterados: enterados.map((e) => ({ nombre: e.nombre, fecha: e.fecha })),
+          sinLeer: guias.filter((g) => !enterados.some((e) => e.usuario_id === g)).map((g) => nombres.get(g)),
+          porConfirmar: guias.includes(u.id) && !enterados.some((e) => e.usuario_id === u.id),
+          editable: todo && (s.usuario_id === u.id || u.rol === 'admin') };
+      }));
+    }
+    // El guía confirma que leyó el reporte
+    if (sub === 'enterado') {
+      const s = await db.prepare('SELECT s.id FROM supervisiones s JOIN casas c ON c.id = s.casa_id WHERE s.id = ?1 AND (c.guia_id = ?2 OR c.guia2_id = ?2)').bind(id, u.id).first();
+      exigir(s, 'Solo los guías de esa casa pueden confirmar.', 403);
+      await db.prepare('INSERT OR IGNORE INTO enterados (supervision_id, usuario_id, fecha) VALUES (?,?,?)').bind(id, u.id, Date.now()).run();
+      return json({ ok: true });
     }
     exigir(todo, 'Solo el Pastor o la Secretaría hacen supervisiones.', 403);
     const previa = id ? await db.prepare('SELECT * FROM supervisiones WHERE id = ?').bind(id).first() : null;
@@ -586,7 +602,10 @@ async function atender(request, env, avisar) {
     const notas = ['positivas', 'negativas', 'mejoras'].map((k) => texto(b[k], 2000));
     exigir(notas.some(Boolean), 'Escriba al menos una anotación.');
     if (id) {
-      await db.prepare('UPDATE supervisiones SET fecha=?, positivas=?, negativas=?, mejoras=? WHERE id=?').bind(b.fecha, ...notas, id).run();
+      await db.batch([
+        db.prepare('UPDATE supervisiones SET fecha=?, positivas=?, negativas=?, mejoras=? WHERE id=?').bind(b.fecha, ...notas, id),
+        db.prepare('DELETE FROM enterados WHERE supervision_id = ?').bind(id)
+      ]);
     } else {
       await db.prepare('INSERT INTO supervisiones (id,casa_id,fecha,usuario_id,positivas,negativas,mejoras,creado) VALUES (?,?,?,?,?,?,?,?)')
         .bind(uid(), casa.id, b.fecha, u.id, ...notas, Date.now()).run();
