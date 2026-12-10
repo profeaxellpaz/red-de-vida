@@ -41,7 +41,8 @@ async function abrirSesion(db, usuario) {
 async function casasDe(db, u) {
   const filtro = VEN_TODO.includes(u.rol) ? '' : u.rol === 'encargado' ? 'WHERE c.encargado_id = ?1' : 'WHERE c.guia_id = ?1 OR c.guia2_id = ?1';
   const q = db.prepare(`SELECT c.*, NULLIF(CONCAT_WS(' y ', g.nombre, g2.nombre), '') AS guia, e.nombre AS encargado,
-      (SELECT COUNT(*) FROM integrantes i WHERE i.casa_id = c.id AND i.activo = 1) AS total
+      (SELECT COUNT(*) FROM integrantes i WHERE i.casa_id = c.id AND i.activo = 1) AS total,
+      (SELECT GROUP_CONCAT(i.nombre, '|') FROM integrantes i WHERE i.casa_id = c.id AND i.activo = 1) AS miembros
     FROM casas c LEFT JOIN usuarios g ON g.id = c.guia_id LEFT JOIN usuarios g2 ON g2.id = c.guia2_id LEFT JOIN usuarios e ON e.id = c.encargado_id
     ${filtro} ORDER BY c.nombre`);
   return (await (filtro ? q.bind(u.id) : q).all()).results;

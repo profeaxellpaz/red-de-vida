@@ -198,6 +198,36 @@
     } catch (e) { if ($('#vista')) $('#vista').innerHTML = vacio(e.message); }
   }
 
+  // Buscador: filtra lo que ya está en pantalla, sin distinguir tildes ni mayúsculas
+  const llano = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const buscado = {};
+  const buscador = (vista, ayuda) => `<input type="search" class="buscador" data-buscador="${vista}" value="${esc(buscado[vista])}" placeholder="${ayuda}" aria-label="${ayuda}">
+    <div data-nada hidden>${vacio('No se encontró nada.')}</div>`;
+  function enlazarBuscador(el) {
+    const caja = $('[data-buscador]', el);
+    if (!caja) return;
+    const filtrar = () => {
+      buscado[caja.dataset.buscador] = caja.value;
+      const palabras = llano(caja.value).split(/\s+/).filter(Boolean);
+      const tiene = (t) => palabras.every((p) => llano(t).includes(p));
+      let visibles = 0;
+      for (const x of el.querySelectorAll('[data-buscar]')) {
+        x.hidden = !tiene(x.dataset.buscar);
+        if (!x.hidden) visibles++;
+        // En las casas se muestra qué integrante coincidió
+        const hallado = $('[data-hallado]', x);
+        if (hallado) {
+          const quienes = palabras.length ? hallado.dataset.hallado.split('|').filter(tiene) : [];
+          hallado.hidden = !quienes.length;
+          hallado.textContent = 'Integrante: ' + quienes.join(', ');
+        }
+      }
+      $('[data-nada]', el).hidden = visibles > 0;
+    };
+    caja.oninput = filtrar;
+    filtrar();
+  }
+
   const alClic = (c, attr, f) => $$(`[data-${attr}]`, c).forEach((b) => (b.onclick = intentar(() => f(b.getAttribute('data-' + attr)))));
   let casaElegida = '', fechaElegida = iso(), calDia = null, periodo = null;
   const NOMBRES_CUATRI = ['Enero – Abril', 'Mayo – Agosto', 'Septiembre – Diciembre'];
@@ -522,8 +552,10 @@
         });
       };
       return [`${cabeza('Casas de Comunión', veTodo() ? '<button class="boton lleno" data-nueva="1">Nueva casa</button>' : '')}
-        <div class="rejilla">${casas.map((c) => `<article class="tarjeta"><h2>${esc(c.nombre)}</h2>
+        ${casas.length ? buscador('casas', 'Buscar casa, guía, integrante o dirección') : ''}
+        <div class="rejilla">${casas.map((c) => `<article class="tarjeta" data-buscar="${esc([c.nombre, c.sede, c.dia, c.guia, c.encargado, c.direccion, c.miembros].join(' | '))}"><h2>${esc(c.nombre)}</h2>
           <p class="suave">${esc(c.sede)} · ${esc(c.dia)} ${esc(c.hora)}</p><p class="suave">Guía: ${esc(c.guia || 'sin asignar')}</p>
+          <p class="suave" data-hallado="${esc(c.miembros)}" hidden></p>
           <p style="margin:10px 0"><span class="chip">${c.total} integrantes</span> ${c.activa ? '' : '<span class="chip rojo">Inactiva</span>'}</p>
           <button class="boton chico" data-gente="${c.id}">Integrantes</button>
           ${veTodo() ? `<button class="boton chico" data-editar="${c.id}">Editar</button>` : ''}</article>`).join('')}</div>
@@ -532,6 +564,7 @@
         alClic(el, 'nueva', () => editar());
         alClic(el, 'editar', (id) => editar(casas.find((c) => c.id === id)));
         alClic(el, 'gente', (id) => integrantes(casas.find((c) => c.id === id)));
+        enlazarBuscador(el);
       }];
     },
 
@@ -700,7 +733,8 @@
         : p.estado === 'retirada' ? '<span class="chip">No continúa</span>'
         : p.fecha_limite < iso() ? '<span class="chip rojo">Vencido</span>' : '<span class="chip oro">En seguimiento</span>';
       return [`${cabeza('Personas nuevas', '<button class="boton lleno" data-nueva="1">Registrar persona</button>')}
-        <div class="filas">${gente.map((p) => `<div class="fila"><div><span class="suave">${consecutivo(p)}</span> <b>${esc(p.nombre)}</b> ${chip(p)}
+        ${gente.length ? buscador('personas', 'Buscar por nombre, teléfono, guía o número') : ''}
+        <div class="filas">${gente.map((p) => `<div class="fila" data-buscar="${esc([consecutivo(p), p.nombre, p.telefono, p.direccion, p.actividad, p.guia, p.guia2].join(' | '))}"><div><span class="suave">${consecutivo(p)}</span> <b>${esc(p.nombre)}</b> ${chip(p)}
           <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · límite ${fecha(p.fecha_limite)} · ${p.notas} ${p.notas === 1 ? 'reporte' : 'reportes'}</div></div>
           ${p.estado === 'retirada' ? '' : contactar(p)}
           <button class="boton chico ${p.estado === 'seguimiento' ? 'lleno' : ''}" data-notas="${p.id}">${p.estado === 'seguimiento' ? 'Enviar reporte' : 'Historial'}</button>
@@ -711,6 +745,7 @@
         alClic(el, 'editar', (id) => editar(gente.find((p) => p.id === id)));
         alClic(el, 'imprimir', async (id) => imprimirPersona(gente.find((p) => p.id === id), await api(`personas/${id}/notas`)));
         alClic(el, 'notas', (id) => notas(gente.find((p) => p.id === id)));
+        enlazarBuscador(el);
       }];
     },
 
