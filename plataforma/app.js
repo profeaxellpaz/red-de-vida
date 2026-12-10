@@ -157,7 +157,7 @@
   }
 
   const alClic = (c, attr, f) => $$(`[data-${attr}]`, c).forEach((b) => (b.onclick = intentar(() => f(b.getAttribute('data-' + attr)))));
-  let casaElegida = '', fechaElegida = iso(), cuatri = null, periodo = null;
+  let casaElegida = '', fechaElegida = iso(), calDia = null, periodo = null;
   const NOMBRES_CUATRI = ['Enero – Abril', 'Mayo – Agosto', 'Septiembre – Diciembre'];
   const filaIntegrante = (i = {}) => `<div class="tarjeta miembro" data-miembro="${esc(i.id)}"><div class="tres">
     ${[['nombre', 'Nombre completo', 'text'], ['telefono', 'Teléfono', 'tel'], ['visita', 'Fecha de última visita', 'date'],
@@ -429,9 +429,15 @@
     },
 
     async cronograma() {
-      cuatri = cuatri || { anio: new Date().getFullYear(), n: Math.floor(new Date().getMonth() / 4) };
-      const { anio, n } = cuatri;
-      const desde = iso(new Date(anio, n * 4, 1)), hasta = iso(new Date(anio, n * 4 + 4, 0));
+      calDia = calDia || iso();
+      const vista = ['dia', 'semana', 'mes'].includes(preferencia('calendario')) ? preferencia('calendario') : 'mes';
+      const base = desdeIso(calDia);
+      const lunes = (s) => mas(s, -((desdeIso(s).getDay() + 6) % 7));
+      // El mes se muestra en semanas completas, de lunes a domingo
+      const primero = iso(new Date(base.getFullYear(), base.getMonth(), 1));
+      const ultimo = iso(new Date(base.getFullYear(), base.getMonth() + 1, 0));
+      const desde = vista === 'dia' ? calDia : lunes(vista === 'semana' ? calDia : primero);
+      const hasta = vista === 'dia' ? calDia : vista === 'semana' ? mas(desde, 6) : mas(lunes(ultimo), 6);
       const [actividades, casas] = await Promise.all([api(`actividades?desde=${desde}&hasta=${hasta}`), api('casas')]);
       const nueva = (a = {}) => {
         const destinos = [...(veTodo() ? [['', 'Toda la Red de Vida']] : []), ...casas.map((c) => [c.id, c.nombre])];
@@ -439,7 +445,7 @@
         ventana(a.id ? 'Editar actividad' : 'Nueva actividad',
           lista('casa_id', '¿Para quién?', destinos, a.casa_id) + lista('tipo', 'Tipo', Object.entries(TIPOS), a.tipo)
           + campo('titulo', 'Título', a.titulo, 'required')
-          + `<div class="dos"><div>${campo('fecha', 'Fecha', a.fecha || (iso() < desde ? desde : iso() > hasta ? desde : iso()), 'type="date" required')}</div>
+          + `<div class="dos"><div>${campo('fecha', 'Fecha', a.fecha || calDia, 'type="date" required')}</div>
              <div>${campo('hora', 'Hora', a.hora, 'type="time"')}</div></div>` + campo('lugar', 'Lugar', a.lugar)
           + (a.id ? '' : '<label><input type="checkbox" name="semanal">Repetir cada semana hasta que termine el cuatrimestre</label>'),
           (d) => {
@@ -447,26 +453,48 @@
             const d0 = desdeIso(d.fecha);
             const fin = iso(new Date(d0.getFullYear(), Math.floor(d0.getMonth() / 4) * 4 + 4, 0));
             if (d.semanal) for (let f = mas(d.fecha, 7); f <= fin; f = mas(f, 7)) fechas.push(f);
+            calDia = d.fecha;
             return api(a.id ? 'actividades/' + a.id : 'actividades', 'POST', { ...d, fechas });
           });
       };
-      const nombres = ['Enero – Abril', 'Mayo – Agosto', 'Septiembre – Diciembre'];
-      const meses = [...new Set(actividades.map((a) => a.fecha.slice(0, 7)))];
-      return [`${cabeza('Cronograma', `<button class="boton" data-mover="-1" aria-label="Cuatrimestre anterior">‹</button>
-          <span class="chip">${nombres[n]} ${anio}</span><button class="boton" data-mover="1" aria-label="Cuatrimestre siguiente">›</button>
-          <button class="boton lleno" data-nueva="1">Agregar actividad</button>`)}
-        ${meses.map((m) => `<h2 style="margin:22px 0 10px;text-transform:capitalize">${desdeIso(m + '-01').toLocaleDateString('es-CR', { month: 'long' })}</h2>
-          <div class="filas">${actividades.filter((a) => a.fecha.startsWith(m)).map((a) => `<div class="fila"><div><b>${esc(a.titulo)}</b>
-            <div class="suave">${fecha(a.fecha)} ${esc(a.hora)} ${a.lugar ? '· ' + esc(a.lugar) : ''}</div></div>
-            <span class="chip oro">${esc(TIPOS[a.tipo] || a.tipo)}</span><span class="chip">${esc(a.casa || 'General')}</span>
-            ${a.editable ? `<button class="boton chico" data-cambiar="${a.id}">Editar</button><button class="boton chico" data-borrar="${a.id}">Eliminar</button>` : ''}</div>`).join('')}</div>`).join('')
-          || vacio('No hay actividades en este cuatrimestre.')}`,
+
+      const delDia = (f) => actividades.filter((a) => a.fecha === f);
+      const dias = [];
+      for (let f = desde; f <= hasta; f = mas(f, 1)) dias.push(f);
+      const texto = (f, o) => desdeIso(f).toLocaleDateString('es-CR', o);
+      const corto = { day: 'numeric', month: 'short' };
+      const titulo = vista === 'dia' ? texto(calDia, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+        : vista === 'semana' ? `${texto(desde, corto)} – ${texto(hasta, { ...corto, year: 'numeric' })}`
+        : texto(calDia, { month: 'long', year: 'numeric' });
+      const evento = (a) => `<span class="evento ${a.casa_id ? '' : 'general'}" title="${esc(a.titulo)} · ${esc(a.casa || 'General')}">${a.hora ? '<b>' + esc(a.hora) + '</b> ' : ''}${esc(a.titulo)}</span>`;
+      const casilla = (f) => `<button class="casilla ${f === iso() ? 'hoy' : ''} ${vista === 'mes' && f.slice(0, 7) !== calDia.slice(0, 7) ? 'fuera' : ''}" data-dia="${f}"
+          aria-label="${texto(f, { weekday: 'long', day: 'numeric', month: 'long' })}, ${delDia(f).length} actividades">
+          <span class="numero">${vista === 'semana' ? texto(f, { weekday: 'short' }) + ' ' : ''}${desdeIso(f).getDate()}</span>${delDia(f).map(evento).join('')}</button>`;
+      const filaDia = (a) => `<div class="fila"><div><b>${esc(a.titulo)}</b>
+          <div class="suave">${esc(a.hora || 'Sin hora')} ${a.lugar ? '· ' + esc(a.lugar) : ''}</div></div>
+          <span class="chip oro">${esc(TIPOS[a.tipo] || a.tipo)}</span><span class="chip">${esc(a.casa || 'General')}</span>
+          ${a.editable ? `<button class="boton chico" data-cambiar="${a.id}">Editar</button><button class="boton chico" data-borrar="${a.id}">Eliminar</button>` : ''}</div>`;
+      const cuerpo = vista === 'dia'
+        ? `<div class="filas">${delDia(calDia).map(filaDia).join('') || vacio('No hay actividades este día.')}</div>`
+        : `<div class="calendario ${vista}">${vista === 'mes' ? DIAS.map((d) => `<div class="semana-dia">${d.slice(0, 3)}</div>`).join('') : ''}${dias.map(casilla).join('')}</div>`;
+
+      return [`${cabeza('Cronograma', '<button class="boton lleno" data-nueva="1">Agregar actividad</button>')}
+        <div class="barra">
+          <div class="herramientas"><button class="boton chico" data-mover="-1" aria-label="Anterior">‹</button>
+            <button class="boton chico" data-hoy="1">Hoy</button><button class="boton chico" data-mover="1" aria-label="Siguiente">›</button>
+            <h2>${titulo}</h2></div>
+          <div class="estados">${[['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes']].map(([k, t]) =>
+            `<button data-vista="${k}" aria-pressed="${k === vista}">${t}</button>`).join('')}</div>
+        </div>${cuerpo}`,
       (el) => {
         alClic(el, 'nueva', () => nueva());
         alClic(el, 'cambiar', (id) => nueva(actividades.find((x) => x.id === id)));
+        alClic(el, 'vista', (v) => { preferencia('calendario', v); return pintar(); });
+        alClic(el, 'dia', (f) => { calDia = f; preferencia('calendario', 'dia'); return pintar(); });
+        alClic(el, 'hoy', () => { calDia = iso(); return pintar(); });
         alClic(el, 'mover', (paso) => {
-          const t = cuatri.anio * 3 + cuatri.n + Number(paso);
-          cuatri = { anio: Math.floor(t / 3), n: t % 3 };
+          const n = Number(paso);
+          calDia = vista === 'mes' ? iso(new Date(base.getFullYear(), base.getMonth() + n, 1)) : mas(calDia, vista === 'semana' ? 7 * n : n);
           return pintar();
         });
         alClic(el, 'borrar', async (id) => {
