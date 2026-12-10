@@ -80,6 +80,18 @@ export async function recordatorios(env) {
       lineas: [`El reporte de seguimiento de ${p.nombre} ${vencido ? 'venció' : 'vence'} el ${p.fecha_limite}.`] });
   }
 
+  // Primera visita o llamada: máximo 48 horas desde que se registró
+  const sinContacto = (await db.prepare(`SELECT * FROM personas WHERE estado = 'seguimiento' AND contacto IS NULL AND creado <= ?`)
+    .bind(Date.now() - 24 * 36e5).all()).results;
+  for (const p of sinContacto) {
+    const vencida = Date.now() - p.creado >= 48 * 36e5;
+    pendientes.push({ vista: 'personas', clave: `primera:${p.id}:${vencida ? 'vencida' : 'pronto'}`, usuarios: [p.guia_id, p.guia2_id],
+      // Si se vence, también se entera el equipo
+      direcciones: vencida ? [env.CORREO_AVISOS || BUZON] : [],
+      asunto: vencida ? `Primera visita vencida: ${p.nombre}` : `Primera visita pendiente: ${p.nombre}`,
+      lineas: [vencida ? `Pasaron 48 horas sin primera visita o llamada a ${p.nombre}.` : `Quedan menos de 24 horas para visitar o llamar a ${p.nombre}.`] });
+  }
+
   // Registro cuatrimestral: debe estar entregado antes de iniciar el cuatrimestre
   const actual = ahora.getUTCFullYear() * 3 + Math.floor(ahora.getUTCMonth() / 4);
   const inicioSiguiente = Date.UTC(Math.floor((actual + 1) / 3), ((actual + 1) % 3) * 4, 1);

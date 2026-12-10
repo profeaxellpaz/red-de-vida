@@ -28,11 +28,12 @@ CREATE TABLE IF NOT EXISTS asistencias (
 CREATE TABLE IF NOT EXISTS personas (
   id TEXT PRIMARY KEY, nombre TEXT NOT NULL, telefono TEXT, direccion TEXT, actividad TEXT,
   fecha_ingreso TEXT NOT NULL, guia_id TEXT REFERENCES usuarios(id), guia2_id TEXT REFERENCES usuarios(id), fecha_limite TEXT NOT NULL,
-  estado TEXT NOT NULL DEFAULT 'seguimiento' CHECK (estado IN ('seguimiento','integrada','retirada'))
+  estado TEXT NOT NULL DEFAULT 'seguimiento' CHECK (estado IN ('seguimiento','integrada','retirada')),
+  creado INTEGER, contacto INTEGER
 );
 CREATE TABLE IF NOT EXISTS seguimientos (
   id TEXT PRIMARY KEY, persona_id TEXT NOT NULL REFERENCES personas(id), fecha TEXT NOT NULL,
-  nota TEXT NOT NULL, usuario_id TEXT REFERENCES usuarios(id)
+  nota TEXT NOT NULL, usuario_id TEXT REFERENCES usuarios(id), tipo TEXT, resultado TEXT
 );
 CREATE TABLE IF NOT EXISTS actividades (
   id TEXT PRIMARY KEY, casa_id TEXT REFERENCES casas(id), tipo TEXT NOT NULL, titulo TEXT NOT NULL,

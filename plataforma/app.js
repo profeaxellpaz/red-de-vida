@@ -211,7 +211,8 @@
       const recientes = reportes.filter((r) => r.fecha >= semana);
       const activas = casas.filter((c) => c.activa);
       const pendientes = activas.filter((c) => !recientes.some((r) => r.casa_id === c.id));
-      const vencidas = personas.filter((p) => p.estado === 'seguimiento' && p.fecha_limite < iso());
+      const sinVisita = (p) => p.creado && !p.contacto && Date.now() > p.creado + 48 * 36e5;
+      const vencidas = personas.filter((p) => p.estado === 'seguimiento' && (p.fecha_limite < iso() || sinVisita(p)));
       const cifra = (n, t) => `<div class="tarjeta"><div class="cifra color">${n}</div><div class="suave">${t}</div></div>`;
       return [`${cabeza('Hola, <span class="color">' + esc(yo.nombre.split(' ')[0]) + '</span>')}
         <div class="rejilla">${cifra(activas.length, 'Casas de Comunión')}${cifra(recientes.length, 'Reportes en los últimos 7 días')}
@@ -221,7 +222,7 @@
           <button class="boton chico lleno" data-reportar="${c.id}">Hacer reporte</button></div>`).join('') || vacio('No hay reportes pendientes.')}</div>
         <h2 style="margin:28px 0 12px">Seguimientos vencidos</h2>
         <div class="filas">${vencidas.map((p) => `<a class="fila" href="#personas" style="color:inherit;text-decoration:none"><div><b>${esc(p.nombre)}</b>
-          <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · venció ${fecha(p.fecha_limite)}</div></div><span class="chip rojo">Vencido</span></a>`).join('') || vacio('Ningún seguimiento vencido.')}</div>`,
+          <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · ${sinVisita(p) ? 'sin primera visita en 48 horas' : 'venció ' + fecha(p.fecha_limite)}</div></div><span class="chip rojo">Vencido</span></a>`).join('') || vacio('Ningún seguimiento vencido.')}</div>`,
       (c) => alClic(c, 'reportar', (id) => { casaElegida = id; fechaElegida = iso(); location.hash = 'reportes'; })];
     },
 
@@ -406,19 +407,26 @@
       };
       const notas = async (p) => {
         const anteriores = await api(`personas/${p.id}/notas`);
-        ventana('Seguimiento de ' + p.nombre,
-          `<div class="filas" style="margin-top:14px">${anteriores.map((n) => `<div class="fila"><div>${esc(n.nota)}
-            <div class="suave">${fecha(n.fecha)} · ${esc(n.autor)}</div></div></div>`).join('') || vacio('Sin notas todavía.')}</div>`
-          + campo('fecha', 'Fecha', iso(), 'type="date" required') + area('nota', 'Nueva nota'),
-          (d) => api(`personas/${p.id}/notas`, 'POST', d));
+        const abierta = p.estado === 'seguimiento';
+        const RESULTADOS = { continua: 'Continúa en seguimiento', integrada: 'Se integra a la casa', retirada: 'No continúa' };
+        ventana((abierta ? 'Reporte de seguimiento: ' : 'Historial de ') + p.nombre,
+          (abierta ? `<div class="dos"><div>${lista('tipo', '¿Visita o llamada?', [['visita', 'Visita'], ['llamada', 'Llamada']])}</div>
+             <div>${campo('fecha', 'Fecha', iso(), `type="date" max="${iso()}" required`)}</div></div>`
+            + area('nota', '¿Qué se hizo y cómo está la persona?') + lista('resultado', 'Resultado', Object.entries(RESULTADOS)) : '')
+          + `<h2 style="margin:24px 0 10px">Reportes anteriores</h2><div class="filas">${anteriores.map((n) => `<div class="fila"><div>${esc(n.nota)}
+            <div class="suave">${fecha(n.fecha)} · ${n.tipo === 'llamada' ? 'Llamada' : n.tipo === 'visita' ? 'Visita' : 'Nota'} · ${esc(n.autor)}${n.resultado ? ' · ' + RESULTADOS[n.resultado] : ''}</div></div></div>`).join('') || vacio('Todavía no hay reportes.')}</div>`,
+          abierta ? (d) => api(`personas/${p.id}/notas`, 'POST', d) : null);
       };
-      const chip = (p) => p.estado === 'integrada' ? '<span class="chip verde">Integrada</span>'
+      const cuando = (t) => new Date(t).toLocaleString('es-CR', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+      const chip = (p) => p.estado === 'seguimiento' && p.creado && !p.contacto
+        ? (Date.now() > p.creado + 48 * 36e5 ? '<span class="chip rojo">Primera visita vencida</span>' : `<span class="chip oro">Visitar o llamar antes del ${cuando(p.creado + 48 * 36e5)}</span>`)
+        : p.estado === 'integrada' ? '<span class="chip verde">Integrada</span>'
         : p.estado === 'retirada' ? '<span class="chip">No continúa</span>'
         : p.fecha_limite < iso() ? '<span class="chip rojo">Vencido</span>' : '<span class="chip oro">En seguimiento</span>';
       return [`${cabeza('Personas nuevas', '<button class="boton lleno" data-nueva="1">Registrar persona</button>')}
         <div class="filas">${gente.map((p) => `<div class="fila"><div><b>${esc(p.nombre)}</b> ${chip(p)}
-          <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · límite ${fecha(p.fecha_limite)} · ${p.notas} notas</div></div>
-          <button class="boton chico" data-notas="${p.id}">Seguimiento</button>
+          <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · límite ${fecha(p.fecha_limite)} · ${p.notas} ${p.notas === 1 ? 'reporte' : 'reportes'}</div></div>
+          <button class="boton chico ${p.estado === 'seguimiento' ? 'lleno' : ''}" data-notas="${p.id}">${p.estado === 'seguimiento' ? 'Enviar reporte' : 'Historial'}</button>
           <button class="boton chico" data-editar="${p.id}">Editar</button></div>`).join('') || vacio('No hay personas registradas.')}</div>`,
       (el) => {
         alClic(el, 'nueva', () => editar());

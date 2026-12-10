@@ -79,14 +79,14 @@ async function altaAMitad(db, env, u, casa, gente, avisar) {
     // Si ya está en seguimiento con estos guías, no se repite
     const ya = await db.prepare("SELECT 1 FROM personas WHERE lower(nombre) = lower(?) AND estado = 'seguimiento' AND guia_id IS ?").bind(p.nombre, guia).first();
     if (ya) continue;
-    await db.prepare('INSERT INTO personas (id,nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,guia2_id,fecha_limite,estado) VALUES (?,?,?,?,?,?,?,?,?,?)')
-      .bind(uid(), p.nombre, p.telefono, '', `Se sumó a ${casa.nombre}`, hoyCR(), guia, guia2, limite, 'seguimiento').run();
+    await db.prepare('INSERT INTO personas (id,nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,guia2_id,fecha_limite,estado,creado) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      .bind(uid(), p.nombre, p.telefono, '', `Se sumó a ${casa.nombre}`, hoyCR(), guia, guia2, limite, 'seguimiento', Date.now()).run();
     nuevas.push(p.nombre);
   }
   if (!nuevas.length) return;
   avisar({ usuarios: [casa.guia_id, casa.guia2_id, casa.encargado_id].filter((x) => x !== u.id), direcciones: [env.CORREO_AVISOS || BUZON], vista: 'personas',
     asunto: `Persona nueva en ${casa.nombre}`,
-    lineas: [`${u.nombre} agregó a ${nuevas.join(', ')} a mitad de cuatrimestre.`, `El reporte de seguimiento debe enviarse antes del ${limite}.`] });
+    lineas: [`${u.nombre} agregó a ${nuevas.join(', ')} a mitad de cuatrimestre.`, 'La primera visita o llamada debe hacerse en las próximas 48 horas.', `Reporte de seguimiento antes del ${limite}.`] });
 }
 
 async function usuarioActivo(db, id) {
@@ -344,14 +344,38 @@ async function atender(request, env, avisar) {
   if (recurso === 'personas') {
     if (m === 'GET' && !id) return json(await personasDe(db, u));
     if (sub === 'notas') {
-      await exigirPersona(db, u, id);
+      const p = await exigirPersona(db, u, id);
       if (m === 'GET') {
-        return json((await db.prepare(`SELECT s.fecha, s.nota, x.nombre AS autor FROM seguimientos s
+        return json((await db.prepare(`SELECT s.fecha, s.nota, s.tipo, s.resultado, x.nombre AS autor FROM seguimientos s
           LEFT JOIN usuarios x ON x.id = s.usuario_id WHERE s.persona_id = ? ORDER BY s.fecha DESC`).bind(id).all()).results);
       }
       const nota = texto(b.nota, 1000);
-      exigir(nota && esFecha(b.fecha), 'Escriba la nota del seguimiento.');
-      await db.prepare('INSERT INTO seguimientos VALUES (?,?,?,?,?)').bind(uid(), id, b.fecha, nota, u.id).run();
+      exigir(nota && esFecha(b.fecha) && b.fecha <= hoyCR(), 'Escriba lo realizado y una fecha que no sea futura.');
+      exigir(['visita', 'llamada'].includes(b.tipo) && ['continua', 'integrada', 'retirada'].includes(b.resultado), 'Indique el tipo de contacto y el resultado.');
+      exigir(p.estado === 'seguimiento', 'Este seguimiento ya está cerrado.');
+      const estado = b.resultado === 'continua' ? 'seguimiento' : b.resultado;
+      // El primer reporte cumple la visita de 48 horas; los siguientes (o uno atrasado) abren otros 30 días
+      const limite = b.resultado === 'continua' && (p.contacto || !p.creado || p.fecha_limite < hoyCR()) ? hoyCR(30) : p.fecha_limite;
+      const cambios = [
+        db.prepare('INSERT INTO seguimientos (id,persona_id,fecha,nota,usuario_id,tipo,resultado) VALUES (?,?,?,?,?,?,?)').bind(uid(), id, b.fecha, nota, u.id, b.tipo, b.resultado),
+        db.prepare('UPDATE personas SET contacto = COALESCE(contacto, ?), estado = ?, fecha_limite = ? WHERE id = ?').bind(Date.now(), estado, limite, id)
+      ];
+      let sumada = '';
+      if (b.resultado === 'integrada') {
+        // Entra a la lista de la casa de sus guías, si todavía no está
+        const casa = await db.prepare(`SELECT id, nombre FROM casas WHERE activa = 1 AND (guia_id IN (?1, ?2) OR guia2_id IN (?1, ?2))
+          ORDER BY (guia_id IN (?1, ?2)) + (guia2_id IN (?1, ?2)) DESC LIMIT 1`).bind(p.guia_id, p.guia2_id).first();
+        if (casa && !(await db.prepare('SELECT 1 FROM integrantes WHERE casa_id = ? AND activo = 1 AND lower(nombre) = lower(?)').bind(casa.id, p.nombre).first())) {
+          cambios.push(db.prepare('INSERT INTO integrantes (id,casa_id,nombre,telefono) VALUES (?,?,?,?)').bind(uid(), casa.id, p.nombre, p.telefono || ''));
+          sumada = casa.nombre;
+        }
+      }
+      await db.batch(cambios);
+      const encargados = (await db.prepare(`SELECT DISTINCT encargado_id AS id FROM casas WHERE guia_id IN (?1, ?2) OR guia2_id IN (?1, ?2)`).bind(p.guia_id, p.guia2_id).all()).results;
+      const resultado = { continua: 'Continúa en seguimiento', integrada: 'Se integra', retirada: 'No continúa' }[b.resultado];
+      avisar({ usuarios: [p.guia_id, p.guia2_id, ...encargados.map((x) => x.id)].filter((x) => x !== u.id), direcciones: [env.CORREO_AVISOS || BUZON], vista: 'personas',
+        asunto: `Reporte de seguimiento: ${p.nombre}`,
+        lineas: [`${u.nombre} reportó una ${b.tipo} del ${b.fecha}.`, `Resultado: ${resultado}.`, nota, ...(sumada ? [`Se agregó a la lista de ${sumada}.`] : [])] });
       return json({ ok: true });
     }
     const nombre = texto(b.nombre);
@@ -379,13 +403,13 @@ async function atender(request, env, avisar) {
       await db.prepare('UPDATE personas SET nombre=?,telefono=?,direccion=?,actividad=?,fecha_ingreso=?,guia_id=?,guia2_id=?,fecha_limite=?,estado=? WHERE id=?')
         .bind(...datos, id).run();
     } else {
-      await db.prepare('INSERT INTO personas (nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,guia2_id,fecha_limite,estado,id) VALUES (?,?,?,?,?,?,?,?,?,?)')
-        .bind(...datos, uid()).run();
+      await db.prepare('INSERT INTO personas (nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,guia2_id,fecha_limite,estado,id,creado) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(...datos, uid(), Date.now()).run();
     }
     const nuevos = [guia, guia2].filter((g) => g && g !== u.id && g !== previa?.guia_id && g !== previa?.guia2_id);
     if (nuevos.length) {
       avisar({ usuarios: nuevos, vista: 'personas', asunto: 'Se le asignó una persona nueva',
-        lineas: [`Se le asignó el seguimiento de ${nombre}.`, `Envíe su reporte antes del ${b.fecha_limite}.`] });
+        lineas: [`Se le asignó el seguimiento de ${nombre}.`, 'Haga la primera visita o llamada en las próximas 48 horas y envíe su reporte.', `Seguimiento antes del ${b.fecha_limite}.`] });
     }
     return json({ ok: true });
   }

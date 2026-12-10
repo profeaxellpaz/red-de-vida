@@ -1,8 +1,9 @@
-# Cada día a las 8:00 a. m. (Costa Rica) pide a la plataforma que envíe los recordatorios pendientes.
+# A las 8, 11, 14, 17 y 20 h (Costa Rica) pide a la plataforma que envíe los recordatorios pendientes.
+# Repetir no duplica avisos; varias veces al día permite vigilar el plazo de 48 horas.
 name: Recordatorios
 on:
   schedule:
-    - cron: "0 14 * * *"
+    - cron: "0 2,14,17,20,23 * * *"
   workflow_dispatch:
 jobs:
   enviar:
