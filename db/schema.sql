@@ -50,3 +50,6 @@ CREATE TABLE IF NOT EXISTS notificaciones (id TEXT PRIMARY KEY, usuario_id TEXT 
 CREATE INDEX IF NOT EXISTS notificaciones_usuario ON notificaciones (usuario_id, creado);
 CREATE TABLE IF NOT EXISTS recuperaciones (token_hash TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, expira INTEGER NOT NULL, creado INTEGER NOT NULL);
 ALTER TABLE casas ADD COLUMN creado INTEGER;
+ALTER TABLE personas ADD COLUMN numero INTEGER;
+UPDATE personas SET numero = (SELECT COUNT(*) FROM personas p WHERE (COALESCE(p.creado, 0), p.fecha_ingreso, p.id) <= (COALESCE(personas.creado, 0), personas.fecha_ingreso, personas.id)) WHERE numero IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_personas_numero ON personas (numero);

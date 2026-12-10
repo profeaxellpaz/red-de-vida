@@ -79,7 +79,7 @@ async function altaAMitad(db, env, u, casa, gente, avisar) {
     // Si ya está en seguimiento con estos guías, no se repite
     const ya = await db.prepare("SELECT 1 FROM personas WHERE lower(nombre) = lower(?) AND estado = 'seguimiento' AND guia_id IS ?").bind(p.nombre, guia).first();
     if (ya) continue;
-    await db.prepare('INSERT INTO personas (id,nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,guia2_id,fecha_limite,estado,creado) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    await db.prepare('INSERT INTO personas (id,nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,guia2_id,fecha_limite,estado,creado,numero) VALUES (?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(numero), 0) + 1 FROM personas))')
       .bind(uid(), p.nombre, p.telefono, '', `Se sumó a ${casa.nombre}`, hoyCR(), guia, guia2, limite, 'seguimiento', Date.now()).run();
     nuevas.push(p.nombre);
   }
@@ -437,7 +437,7 @@ async function atender(request, env, avisar) {
       await db.prepare('UPDATE personas SET nombre=?,telefono=?,direccion=?,actividad=?,fecha_ingreso=?,guia_id=?,guia2_id=?,fecha_limite=?,estado=? WHERE id=?')
         .bind(...datos, id).run();
     } else {
-      await db.prepare('INSERT INTO personas (nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,guia2_id,fecha_limite,estado,id,creado) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      await db.prepare('INSERT INTO personas (nombre,telefono,direccion,actividad,fecha_ingreso,guia_id,guia2_id,fecha_limite,estado,id,creado,numero) VALUES (?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(numero), 0) + 1 FROM personas))')
         .bind(...datos, uid(), Date.now()).run();
     }
     const nuevos = [guia, guia2].filter((g) => g && g !== u.id && g !== previa?.guia_id && g !== previa?.guia2_id);

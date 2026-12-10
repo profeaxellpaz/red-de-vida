@@ -228,6 +228,40 @@
     print();
   }
 
+  const consecutivo = (p) => (p.numero ? 'N.º ' + String(p.numero).padStart(4, '0') : '');
+  const ESTADOS_PERSONA = { seguimiento: 'En seguimiento', integrada: 'Integrada', retirada: 'No continúa' };
+
+  function imprimirPersona(p, notas) {
+    const celda = (t, v, n = 1) => `<td colspan="${n}"><b>${t}:</b> ${esc(v)}</td>`;
+    const RESULTADO = { continua: 'Continúa en seguimiento', sin_contacto: 'No se logró contactar', integrada: 'Se integra a la casa', retirada: 'No continúa' };
+    const filas = [...notas].reverse();
+    while (filas.length < 6) filas.push({});
+    $('#hoja').innerHTML = `<div class="vertical"><h1>BOLETA DE PERSONA NUEVA · ${consecutivo(p)}</h1><table>
+      <tr>${celda('Nombre completo', p.nombre, 2)}${celda('Teléfono', p.telefono)}</tr>
+      <tr>${celda('Dirección o barrio', p.direccion, 3)}</tr>
+      <tr>${celda('Actividad en la que llegó', p.actividad, 2)}${celda('Fecha de ingreso', p.fecha_ingreso)}</tr>
+      <tr>${celda('Guía', [p.guia, p.guia2].filter(Boolean).join(' y '), 2)}${celda('Reporte antes del', p.fecha_limite)}</tr>
+      <tr>${celda('Estado', ESTADOS_PERSONA[p.estado], 3)}</tr></table>
+      <table><tr><th>Fecha</th><th>Visita o llamada</th><th>Qué se hizo y cómo está la persona</th><th>Resultado</th><th>Realizado por</th></tr>
+      ${filas.map((n) => `<tr class="alta"><td>${esc(n.fecha)}</td><td>${n.tipo === 'llamada' ? 'Llamada' : n.tipo === 'visita' ? 'Visita' : ''}</td><td>${esc(n.nota)}</td><td>${RESULTADO[n.resultado] || ''}</td><td>${esc(n.autor)}</td></tr>`).join('')}
+      </table></div>`;
+    print();
+  }
+
+  function imprimirReporte(casa, r, gente, marcas) {
+    const celda = (t, v) => `<td><b>${t}:</b> ${esc(v)}</td>`;
+    const ESTADO = { presente: 'Presente', ausente: 'Ausente', justificado: 'Justificado' };
+    $('#hoja').innerHTML = `<div class="vertical"><h1>REPORTE DE CASA DE COMUNIÓN</h1><table>
+      <tr>${celda('Casa', casa.nombre)}${celda('Fecha de la reunión', r.fecha)}</tr>
+      <tr>${celda('Guía', casa.guia)}${celda('Enviado por', r.autor)}</tr>
+      <tr>${celda('Ofrenda (Corbán)', colones(r.ofrenda))}${celda('Visitas', r.visitas)}</tr>
+      <tr><td colspan="2"><b>Tema:</b> ${esc(r.tema)}</td></tr></table>
+      <table><tr><th>Integrante</th><th>Asistencia</th><th>Motivo</th></tr>
+      ${gente.filter((i) => marcas[i.id]).map((i) => `<tr><td>${esc(i.nombre)}</td><td>${ESTADO[marcas[i.id].estado]}</td><td>${esc(marcas[i.id].motivo)}</td></tr>`).join('')}
+      </table><p><b>Observaciones:</b> ${esc(r.observaciones)}</p></div>`;
+    print();
+  }
+
   const PINTORES = {
     async avisos() {
       const { notificaciones, sinLeer } = await api('notificaciones');
@@ -401,7 +435,7 @@
           <div class="dos"><div>${campo('ofrenda', 'Ofrenda (Corbán) en colones', r.ofrenda ?? '', 'type="number" min="0" step="1" inputmode="numeric"')}</div>
           <div>${campo('visitas', 'Cantidad de visitas', r.visitas ?? '', 'type="number" min="0" step="1" inputmode="numeric"')}</div></div>
           ${campo('tema', 'Tema compartido', r.tema)}${area('observaciones', 'Observaciones', r.observaciones)}
-          <div class="acciones"><button class="boton lleno">${reporte ? 'Actualizar reporte' : 'Enviar reporte'}</button></div>
+          <div class="acciones">${reporte ? '<button type="button" class="boton" data-imprimir="1">Imprimir / PDF</button>' : ''}<button class="boton lleno">${reporte ? 'Actualizar reporte' : 'Enviar reporte'}</button></div>
         </form>
         <h2 style="margin:28px 0 12px">Reportes anteriores</h2>
         <div class="filas">${historial.map((h) => `<div class="fila"><div><b>${esc(h.casa)}</b><div class="suave">${fecha(h.fecha)}</div></div>
@@ -416,6 +450,7 @@
           $$('button[data-e]', f).forEach((x) => x.setAttribute('aria-pressed', x === b));
           $('[data-motivo]', f).hidden = b.dataset.e === 'presente';
         })));
+        alClic(el, 'imprimir', () => imprimirReporte(casas.find((c) => c.id === casaElegida), reporte, gente, marcas));
         alClic(el, 'abrir', (v) => { [casaElegida, fechaElegida] = v.split('|'); scrollTo(0, 0); return pintar(); });
         form.onsubmit = intentar(async (e) => {
           e.preventDefault();
@@ -439,7 +474,7 @@
       const guias = (vacia) => [['', vacia], ...equipo.map((u) => [u.id, u.nombre])];
       const editar = (p = {}) => {
         const mia = pareja(yo.id);
-        const form = ventana(p.id ? 'Editar persona' : 'Registrar persona nueva',
+        const form = ventana(p.id ? 'Editar persona ' + consecutivo(p) : 'Registrar persona nueva',
         campo('nombre', 'Nombre completo', p.nombre, 'required') + campo('telefono', 'Teléfono', p.telefono, 'type="tel"')
         + campo('direccion', 'Dirección o barrio', p.direccion)
         + campo('actividad', '¿En qué actividad llegó?', p.actividad, 'placeholder="Ej: Feria Familiar"')
@@ -472,13 +507,15 @@
         : p.estado === 'retirada' ? '<span class="chip">No continúa</span>'
         : p.fecha_limite < iso() ? '<span class="chip rojo">Vencido</span>' : '<span class="chip oro">En seguimiento</span>';
       return [`${cabeza('Personas nuevas', '<button class="boton lleno" data-nueva="1">Registrar persona</button>')}
-        <div class="filas">${gente.map((p) => `<div class="fila"><div><b>${esc(p.nombre)}</b> ${chip(p)}
+        <div class="filas">${gente.map((p) => `<div class="fila"><div><span class="suave">${consecutivo(p)}</span> <b>${esc(p.nombre)}</b> ${chip(p)}
           <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · límite ${fecha(p.fecha_limite)} · ${p.notas} ${p.notas === 1 ? 'reporte' : 'reportes'}</div></div>
           <button class="boton chico ${p.estado === 'seguimiento' ? 'lleno' : ''}" data-notas="${p.id}">${p.estado === 'seguimiento' ? 'Enviar reporte' : 'Historial'}</button>
-          <button class="boton chico" data-editar="${p.id}">Editar</button></div>`).join('') || vacio('No hay personas registradas.')}</div>`,
+          <button class="boton chico" data-editar="${p.id}">Editar</button>
+          <button class="boton chico" data-imprimir="${p.id}">Imprimir</button></div>`).join('') || vacio('No hay personas registradas.')}</div>`,
       (el) => {
         alClic(el, 'nueva', () => editar());
         alClic(el, 'editar', (id) => editar(gente.find((p) => p.id === id)));
+        alClic(el, 'imprimir', async (id) => imprimirPersona(gente.find((p) => p.id === id), await api(`personas/${id}/notas`)));
         alClic(el, 'notas', (id) => notas(gente.find((p) => p.id === id)));
       }];
     },
