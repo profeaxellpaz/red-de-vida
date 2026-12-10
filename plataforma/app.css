@@ -25,6 +25,7 @@ label { display: block; font-size: .8rem; font-weight: 700; color: var(--suave);
 input, select, textarea { width: 100%; font: inherit; color: var(--texto); background: var(--campo); border: 1px solid var(--linea);
   border-radius: 14px; padding: 12px 14px; }
 input[type=checkbox] { width: auto; margin-right: 8px; }
+input[readonly] { opacity: .6; border-style: dashed; cursor: not-allowed; }
 
 .acceso { min-height: 100dvh; display: grid; place-items: center; padding: 20px;
   background: radial-gradient(circle at 15% 10%, rgba(255,61,90,.28), transparent 45%),

@@ -278,22 +278,21 @@
       if (!casas.some((c) => c.id === casaElegida)) casaElegida = casas[0].id;
       const qs = `anio=${periodo.anio}&cuatri=${periodo.n}`;
       const [estado, info] = await Promise.all([api('registros?' + qs), api(`registros?${qs}&casa=${casaElegida}`)]);
-      const { registro, anterior, casa, miembros } = info;
+      const { registro, anterior, casa, miembros, editable } = info;
       const base = registro?.datos || anterior || {};
-      const [g1, g2] = (casa.guia || '').split(' y ');
       const d = { canton: 'Siquirres', ...base, dia: base.dia || casa.dia, hora: base.hora || casa.hora, direccion: base.direccion || casa.direccion,
-        guias: base.guias || [{ nombre: g1 }, { nombre: g2 }],
+        guias: info.guias,
         integrantes: registro ? base.integrantes : miembros.map((m) => ({ ...(anterior?.integrantes.find((x) => x.id === m.id) || {}), id: m.id, nombre: m.nombre, telefono: m.telefono })) };
       const chip = (r) => r.fecha_recibido ? '<span class="chip verde">Recibido</span>' : r.fecha_entrega ? '<span class="chip oro">Entregado</span>' : '<span class="chip rojo">Pendiente</span>';
       const guia = (n) => `<div class="tres">${[['nombre', 'Nombre completo'], ['telefono', 'Teléfono'], ['ministerio', 'Ministerio que sirve']].map(([k, t]) =>
-        campo(`g${n}_${k}`, `Guía ${n + 1}: ${t.toLowerCase()}`, d.guias[n]?.[k], n === 0 && k === 'nombre' ? 'required' : '')).map((x) => `<div>${x}</div>`).join('')}</div>`;
+        campo(`g${n}_${k}`, `Guía ${n + 1}: ${t.toLowerCase()}`, d.guias[n]?.[k], !editable[n] ? 'readonly' : k === 'nombre' && (n === 0 || !editable[0]) ? 'required' : '')).map((x) => `<div>${x}</div>`).join('')}</div>`;
       return [`${cabeza('Registro de Casa de Comunión', `<button class="boton" data-mover="-1" aria-label="Cuatrimestre anterior">‹</button>
           <span class="chip">${NOMBRES_CUATRI[periodo.n]} ${periodo.anio}</span><button class="boton" data-mover="1" aria-label="Cuatrimestre siguiente">›</button>`)}
         <div class="rejilla" style="margin-bottom:18px">${estado.map((r) => `<button class="fila ${r.id === casaElegida ? 'elegida' : ''}" data-casa="${r.id}"><b>${esc(r.nombre)}</b>${chip(r)}</button>`).join('')}</div>
         <form class="tarjeta" id="reg">
           ${registro ? `<p><span class="chip oro">Entregado el ${fecha(registro.fecha_entrega)} por ${esc(registro.enviado)}</span>
             ${registro.fecha_recibido ? `<span class="chip verde">Recibido el ${fecha(registro.fecha_recibido)} por ${esc(registro.recibe)}</span>` : ''}</p>` : ''}
-          <h2 style="margin-top:12px">Información de los guías</h2>${guia(0)}${guia(1)}
+          <h2 style="margin-top:12px">Información de los guías</h2>${editable.every(Boolean) ? '' : '<p class="suave">Cada guía completa y modifica únicamente sus propios datos.</p>'}${guia(0)}${guia(1)}
           <h2 style="margin-top:24px">Información de la casa</h2>
           <div class="tres"><div>${campo('zona', 'Zona', d.zona)}</div><div>${campo('apertura', 'Fecha de apertura', d.apertura, 'type="date"')}</div>
             <div>${lista('dia', 'Día', DIAS.map((x) => [x, x]), d.dia)}</div><div>${campo('hora', 'Hora de inicio', d.hora, 'type="time"')}</div>

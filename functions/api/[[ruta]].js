@@ -412,18 +412,30 @@ async function atender(request, env, avisar) {
       LEFT JOIN usuarios e ON e.id = r.enviado_por LEFT JOIN usuarios x ON x.id = r.recibido_por
       WHERE r.casa_id = ? AND r.anio = ? AND r.cuatri = ?`).bind(casa.id, anio, cuatri).first();
     const miembros = (await db.prepare('SELECT * FROM integrantes WHERE casa_id = ? AND activo = 1 ORDER BY nombre').bind(casa.id).all()).results;
+    const anterior = await db.prepare(`SELECT datos FROM registros WHERE casa_id = ? AND (anio * 3 + cuatri) < ?
+      ORDER BY anio DESC, cuatri DESC LIMIT 1`).bind(casa.id, anio * 3 + cuatri).first();
+    // Cada guía modifica solo sus propios datos; si no es guía de la casa, solo admin, pastor o secretaría
+    const ids2 = [casa.guia_id, casa.guia2_id];
+    const mio = ids2.indexOf(u.id);
+    const editable = [0, 1].map((n) => (mio >= 0 ? n === mio : todo));
+    const nombres = [];
+    for (const x of ids2) nombres.push(x ? (await db.prepare('SELECT nombre FROM usuarios WHERE id = ?').bind(x).first())?.nombre || '' : '');
+    const guardados = previo ? JSON.parse(previo.datos).guias : null;
+    const pasados = anterior ? JSON.parse(anterior.datos).guias : null;
+    const guias = [0, 1].map((n) => (guardados?.[n]?.nombre ? guardados[n]
+      : pasados?.[n]?.nombre && pasados[n].nombre === nombres[n] ? pasados[n] : { nombre: nombres[n], telefono: '', ministerio: '' }));
     if (m === 'GET') {
-      const anterior = await db.prepare(`SELECT datos FROM registros WHERE casa_id = ? AND (anio * 3 + cuatri) < ?
-        ORDER BY anio DESC, cuatri DESC LIMIT 1`).bind(casa.id, anio * 3 + cuatri).first();
       return json({ registro: previo && { ...previo, datos: JSON.parse(previo.datos) },
-        anterior: anterior && JSON.parse(anterior.datos), casa, miembros });
+        anterior: anterior && JSON.parse(anterior.datos), casa, miembros, guias, editable });
     }
     const d = b.datos || {};
     const datos = {};
     for (const k of ['zona', 'apertura', 'dia', 'hora', 'canton', 'distrito', 'direccion', 'anfitrion', 'anfitrion_tel']) datos[k] = texto(d[k]);
     datos.notas = texto(d.notas, 1000);
-    datos.guias = [0, 1].map((n) => ({ nombre: texto(d.guias?.[n]?.nombre), telefono: texto(d.guias?.[n]?.telefono, 30), ministerio: texto(d.guias?.[n]?.ministerio) }));
-    exigir(datos.guias[0].nombre, 'Escriba el nombre del primer guía.');
+    datos.guias = [0, 1].map((n) => (editable[n]
+      ? { nombre: texto(d.guias?.[n]?.nombre), telefono: texto(d.guias?.[n]?.telefono, 30), ministerio: texto(d.guias?.[n]?.ministerio) }
+      : guias[n]));
+    exigir(datos.guias[mio >= 0 ? mio : 0].nombre, 'Escriba el nombre del guía.');
     const ids = new Set(miembros.map((x) => x.id));
     exigir(Array.isArray(d.integrantes) && d.integrantes.length <= 60, 'La lista de integrantes no es válida.');
     const cambios = [];
