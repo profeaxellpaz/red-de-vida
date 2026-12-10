@@ -567,6 +567,37 @@ async function atender(request, env, avisar) {
     return json({ ok: true });
   }
 
+  // ---------- Supervisión de campo ----------
+  if (recurso === 'supervisiones') {
+    if (m === 'GET') {
+      // Pastor, secretaría y administrador ven todas; cada guía, las de sus casas
+      const filtro = todo ? '' : 'WHERE c.guia_id = ?1 OR c.guia2_id = ?1';
+      const q = db.prepare(`SELECT s.*, c.nombre AS casa, x.nombre AS autor FROM supervisiones s JOIN casas c ON c.id = s.casa_id
+        LEFT JOIN usuarios x ON x.id = s.usuario_id ${filtro} ORDER BY s.fecha DESC, s.creado DESC LIMIT 500`);
+      const filas = (await (todo ? q : q.bind(u.id)).all()).results;
+      return json(filas.map((s) => ({ ...s, editable: todo && (s.usuario_id === u.id || u.rol === 'admin') })));
+    }
+    exigir(todo, 'Solo el Pastor o la Secretaría hacen supervisiones.', 403);
+    const previa = id ? await db.prepare('SELECT * FROM supervisiones WHERE id = ?').bind(id).first() : null;
+    exigir(!id || (previa && (previa.usuario_id === u.id || u.rol === 'admin')), 'Solo quien la escribió puede corregirla.', 403);
+    const casa = await db.prepare('SELECT id, nombre, guia_id, guia2_id FROM casas WHERE id = ?').bind(previa?.casa_id || String(b.casa_id ?? '')).first();
+    exigir(casa, 'Elija la casa supervisada.');
+    exigir(esFecha(b.fecha) && b.fecha <= hoyCR(), 'Elija la fecha de la visita; no puede ser futura.');
+    const notas = ['positivas', 'negativas', 'mejoras'].map((k) => texto(b[k], 2000));
+    exigir(notas.some(Boolean), 'Escriba al menos una anotación.');
+    if (id) {
+      await db.prepare('UPDATE supervisiones SET fecha=?, positivas=?, negativas=?, mejoras=? WHERE id=?').bind(b.fecha, ...notas, id).run();
+    } else {
+      await db.prepare('INSERT INTO supervisiones (id,casa_id,fecha,usuario_id,positivas,negativas,mejoras,creado) VALUES (?,?,?,?,?,?,?,?)')
+        .bind(uid(), casa.id, b.fecha, u.id, ...notas, Date.now()).run();
+    }
+    // El correo no lleva las anotaciones: se leen dentro de la plataforma
+    avisar({ usuarios: [casa.guia_id, casa.guia2_id].filter((x) => x !== u.id), vista: 'supervision',
+      asunto: `${id ? 'Supervisión actualizada' : 'Nueva supervisión'}: ${casa.nombre}`,
+      lineas: [`${u.nombre} ${id ? 'actualizó' : 'registró'} la supervisión del ${b.fecha} en ${casa.nombre}.`, 'Vea las anotaciones en la sección Supervisión.'] });
+    return json({ ok: true });
+  }
+
   // ---------- Cronograma ----------
   if (recurso === 'actividades') {
     const visibles = new Set((await casasDe(db, u)).map((c) => c.id));

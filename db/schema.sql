@@ -53,3 +53,4 @@ ALTER TABLE casas ADD COLUMN creado INTEGER;
 ALTER TABLE personas ADD COLUMN numero INTEGER;
 UPDATE personas SET numero = (SELECT COUNT(*) FROM personas p WHERE (COALESCE(p.creado, 0), p.fecha_ingreso, p.id) <= (COALESCE(personas.creado, 0), personas.fecha_ingreso, personas.id)) WHERE numero IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_personas_numero ON personas (numero);
+CREATE TABLE IF NOT EXISTS supervisiones (id TEXT PRIMARY KEY, casa_id TEXT NOT NULL REFERENCES casas(id), fecha TEXT NOT NULL, usuario_id TEXT NOT NULL REFERENCES usuarios(id), positivas TEXT NOT NULL DEFAULT '', negativas TEXT NOT NULL DEFAULT '', mejoras TEXT NOT NULL DEFAULT '', creado INTEGER NOT NULL);
