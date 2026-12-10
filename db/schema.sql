@@ -55,3 +55,5 @@ UPDATE personas SET numero = (SELECT COUNT(*) FROM personas p WHERE (COALESCE(p.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_personas_numero ON personas (numero);
 CREATE TABLE IF NOT EXISTS supervisiones (id TEXT PRIMARY KEY, casa_id TEXT NOT NULL REFERENCES casas(id), fecha TEXT NOT NULL, usuario_id TEXT NOT NULL REFERENCES usuarios(id), positivas TEXT NOT NULL DEFAULT '', negativas TEXT NOT NULL DEFAULT '', mejoras TEXT NOT NULL DEFAULT '', creado INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS enterados (supervision_id TEXT NOT NULL, usuario_id TEXT NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (supervision_id, usuario_id));
+ALTER TABLE supervisiones ADD COLUMN aprobada INTEGER;
+ALTER TABLE supervisiones ADD COLUMN aprobada_por TEXT;
