@@ -262,6 +262,73 @@
     print();
   }
 
+  // ---------- Estadísticas del inicio (pastor, secretaría y administrador) ----------
+  let rangoStats = 'cuatri';
+  const inicioCuatri = () => { const h = new Date(); return iso(new Date(h.getFullYear(), Math.floor(h.getMonth() / 4) * 4, 1)); };
+
+  const barras = (filas) => {
+    const max = Math.max(1, ...filas.map((f) => f[1]));
+    const total = filas.reduce((s, f) => s + f[1], 0);
+    return `<div class="barras">${filas.map(([t, n, tono = '']) => `<div class="barra" title="${esc(t)}: ${n}${total ? ` (${Math.round(n * 100 / total)} %)` : ''}">
+      <span>${esc(t)}</span><span class="pista"><i class="${tono}" style="width:${n * 100 / max}%"></i></span><b>${n}</b></div>`).join('')}</div>`;
+  };
+  const columnas = (filas) => {
+    const max = Math.max(1, ...filas.map((f) => f[1]));
+    return `<div class="columnas">${filas.map(([t, n]) => `<div class="columna" title="${esc(t)}: ${n}"><b>${n}</b>
+      <span class="pista"><i style="height:${n * 100 / max}%"></i></span><span>${esc(t)}</span></div>`).join('')}</div>`;
+  };
+
+  function estadisticas(personas, reportes, registros) {
+    const desde = rangoStats === 'cuatri' ? inicioCuatri() : '';
+    const gente = personas.filter((p) => p.fecha_ingreso >= desde);
+    const vencida = (p) => p.creado && Date.now() > p.creado + 48 * 36e5;
+    const abiertas = gente.filter((p) => p.estado === 'seguimiento');
+    const con = abiertas.filter((p) => p.contacto);
+    const sin = abiertas.filter((p) => !p.contacto);
+    const tarde = sin.filter(vencida);
+    const integradas = gente.filter((p) => p.estado === 'integrada').length;
+    const fuera = gente.filter((p) => p.estado === 'retirada').length;
+    const atrasadas = con.filter((p) => p.fecha_limite < iso()).length;
+    const cifra = (n, t) => `<div class="tarjeta"><div class="cifra color">${n}</div><div class="suave">${t}</div></div>`;
+    const caja = (t, cuerpo) => `<section class="tarjeta"><h3>${t}</h3>${cuerpo}</section>`;
+
+    const meses = [5, 4, 3, 2, 1, 0].map((k) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - k);
+      return [d.toLocaleDateString('es-CR', { month: 'short' }), personas.filter((p) => p.fecha_ingreso.slice(0, 7) === iso(d).slice(0, 7)).length]; });
+    const semanas = [7, 6, 5, 4, 3, 2, 1, 0].map((k) => { const hasta = mas(iso(), -7 * k), inicio = mas(hasta, -6);
+      const filas = reportes.filter((r) => r.fecha >= inicio && r.fecha <= hasta);
+      return [desdeIso(inicio).toLocaleDateString('es-CR', { day: 'numeric', month: 'numeric' }), filas.reduce((s, r) => s + (r.presentes || 0), 0)]; });
+    const estados = [['Recibido', registros.filter((r) => r.fecha_recibido).length, 'bien'],
+      ['Entregado', registros.filter((r) => r.fecha_entrega && !r.fecha_recibido && !r.incompleto).length, ''],
+      ['Incompleto', registros.filter((r) => r.incompleto && !r.fecha_recibido).length, 'alerta'],
+      ['Pendiente', registros.filter((r) => !r.fecha_entrega).length, 'mal']];
+
+    const guias = new Map();
+    for (const p of gente) {
+      for (const [id, nombre] of [[p.guia_id, p.guia], [p.guia2_id, p.guia2]]) {
+        if (!id) continue;
+        const g = guias.get(id) || { nombre, total: 0, con: 0, sin: 0, integradas: 0 };
+        g.total++;
+        if (p.estado === 'integrada') g.integradas++;
+        else if (p.estado === 'seguimiento') g[p.contacto ? 'con' : 'sin']++;
+        guias.set(id, g);
+      }
+    }
+
+    return `<div class="rejilla cifras">${cifra(gente.length, 'Personas nuevas')}${cifra(con.length, 'Con seguimiento')}
+        ${cifra(sin.length, 'Sin seguimiento')}${cifra(integradas, 'Integradas')}</div>
+      <div class="graficos">
+        ${caja('Estado de las personas nuevas', barras([['Con seguimiento', con.length, 'bien'], ['Sin contacto, en plazo', sin.length - tarde.length, 'alerta'],
+          ['Sin contacto, más de 48 h', tarde.length, 'mal'], ['Integradas', integradas], ['No continúan', fuera, 'neutro']])
+          + `<p class="suave">Con seguimiento y fecha límite vencida: ${atrasadas}</p>`)}
+        ${caja('Personas nuevas por mes', columnas(meses))}
+        ${caja('Asistencia por semana (presentes)', columnas(semanas))}
+        ${caja('Registro de casas, cuatrimestre actual', barras(estados))}
+      </div>
+      <section class="tarjeta tabla"><h3>Seguimiento por guía</h3>${guias.size ? `<table><tr><th>Guía</th><th>Personas</th><th>Con seguimiento</th><th>Sin seguimiento</th><th>Integradas</th></tr>
+        ${[...guias.values()].sort((a, b) => b.sin - a.sin || b.total - a.total).map((g) => `<tr><td>${esc(g.nombre)}</td><td>${g.total}</td><td>${g.con}</td><td>${g.sin}</td><td>${g.integradas}</td></tr>`).join('')}</table>`
+        : '<p class="suave">Todavía no hay personas asignadas a guías en este periodo.</p>'}</section>`;
+  }
+
   const PINTORES = {
     async avisos() {
       const { notificaciones, sinLeer } = await api('notificaciones');
@@ -290,8 +357,16 @@
       const sinVisita = (p) => p.creado && !p.contacto && Date.now() > p.creado + 48 * 36e5;
       const vencidas = personas.filter((p) => p.estado === 'seguimiento' && (p.fecha_limite < iso() || sinVisita(p)));
       const cifra = (n, t) => `<div class="tarjeta"><div class="cifra color">${n}</div><div class="suave">${t}</div></div>`;
-      return [`${cabeza('Hola, <span class="color">' + esc(yo.nombre.split(' ')[0]) + '</span>')}
-        <div class="rejilla">${cifra(activas.length, 'Casas de Comunión')}${cifra(recientes.length, 'Reportes en los últimos 7 días')}
+      const resumen = veTodo();
+      const n = Math.floor(new Date().getMonth() / 4);
+      const registros = resumen ? await api(`registros?anio=${new Date().getFullYear()}&cuatri=${n}`) : [];
+      const panel = resumen ? estadisticas(personas, reportes, registros) : '';
+      return [`${cabeza('Hola, <span class="color">' + esc(yo.nombre.split(' ')[0]) + '</span>', resumen
+        ? `<button class="boton" data-rango="cuatri" aria-pressed="${rangoStats === 'cuatri'}">Este cuatrimestre</button>
+          <button class="boton" data-rango="todo" aria-pressed="${rangoStats === 'todo'}">Todo</button>
+          <button class="boton" data-imprimir="1">Imprimir / PDF</button>` : '')}
+        ${panel}
+        <div class="rejilla" style="margin-top:14px">${cifra(activas.length, 'Casas de Comunión')}${cifra(recientes.length, 'Reportes en los últimos 7 días')}
           ${cifra(personas.filter((p) => p.estado === 'seguimiento').length, 'Personas en seguimiento')}</div>
         <h2 style="margin:28px 0 12px">Reportes pendientes</h2>
         <div class="filas">${pendientes.map((c) => `<div class="fila"><div><b>${esc(c.nombre)}</b><div class="suave">${esc(c.guia || 'Sin guía')}</div></div>
@@ -299,7 +374,15 @@
         <h2 style="margin:28px 0 12px">Seguimientos vencidos</h2>
         <div class="filas">${vencidas.map((p) => `<a class="fila" href="#personas" style="color:inherit;text-decoration:none"><div><b>${esc(p.nombre)}</b>
           <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · ${sinVisita(p) ? 'sin primera visita en 48 horas' : 'venció ' + fecha(p.fecha_limite)}</div></div><span class="chip rojo">Vencido</span></a>`).join('') || vacio('Ningún seguimiento vencido.')}</div>`,
-      (c) => alClic(c, 'reportar', (id) => { casaElegida = id; fechaElegida = iso(); location.hash = 'reportes'; })];
+      (c) => {
+        alClic(c, 'reportar', (id) => { casaElegida = id; fechaElegida = iso(); location.hash = 'reportes'; });
+        alClic(c, 'rango', (r) => { rangoStats = r; return pintar(); });
+        alClic(c, 'imprimir', () => {
+          $('#hoja').innerHTML = `<div class="vertical informe"><h1>ESTADÍSTICAS DE RED DE VIDA</h1>
+            <p>${rangoStats === 'cuatri' ? `${NOMBRES_CUATRI[n]} ${new Date().getFullYear()}` : 'Todo el historial'} · generado el ${fecha(iso())}</p>${panel}</div>`;
+          print();
+        });
+      }];
     },
 
     async casas() {
