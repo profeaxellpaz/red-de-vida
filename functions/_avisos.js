@@ -173,10 +173,21 @@ export async function recordatorios(env) {
     }
   }
 
-  // Supervisiones sin aprobar: a los 2 días se le recuerda al pastor
-  const sinAprobar = await todas('SELECT s.id, s.fecha, s.creado, c.nombre AS casa FROM supervisiones s JOIN casas c ON c.id = s.casa_id WHERE s.aprobada IS NULL AND s.creado <= ?', Date.now() - 2 * 864e5);
+  // Supervisiones aprobadas hace 2 días que un guía no ha confirmado con "Enterado"
+  const sinEnterar = await todas(`SELECT s.id, s.fecha, s.aprobada, c.nombre AS casa, x.id AS guia FROM supervisiones s
+    JOIN casas c ON c.id = s.casa_id JOIN usuarios x ON x.id IN (c.guia_id, c.guia2_id) AND x.activo = 1
+    WHERE c.activa = 1 AND s.aprobada <= ? AND NOT EXISTS (SELECT 1 FROM enterados e WHERE e.supervision_id = s.id AND e.usuario_id = x.id)`, Date.now() - 2 * 864e5);
+  for (const s of sinEnterar) {
+    escalas.push({ clave: `enterado:${s.id}:${s.aprobada}:${s.guia}`, nivel: 2, para: [s.guia], linea: `${s.casa}: lea la supervisión del ${s.fecha} en la sección Supervisión y presione Enterado.` });
+  }
+
+  // Supervisiones sin aprobar: a los 2 días se le recuerda al pastor (nunca a quien es guía de esa casa)
+  const admins = (await todas("SELECT id FROM usuarios WHERE activo = 1 AND rol = 'admin'")).map((u) => u.id);
+  const sinAprobar = await todas('SELECT s.id, s.fecha, s.creado, c.nombre AS casa, c.guia_id, c.guia2_id FROM supervisiones s JOIN casas c ON c.id = s.casa_id WHERE s.aprobada IS NULL AND s.creado <= ?', Date.now() - 2 * 864e5);
   for (const s of sinAprobar) {
-    escalas.push({ clave: `aprobar:${s.id}:${s.creado}`, nivel: 2, para: pastores, linea: `${s.casa}: la supervisión del ${s.fecha} espera su aprobación en la sección Supervisión.` });
+    const libre = (id) => id !== s.guia_id && id !== s.guia2_id;
+    const quienes = pastores.filter(libre).length ? pastores.filter(libre) : admins.filter(libre);
+    escalas.push({ clave: `aprobar:${s.id}:${s.creado}`, nivel: 2, para: quienes, linea: `${s.casa}: la supervisión del ${s.fecha} espera su aprobación en la sección Supervisión.` });
   }
 
   const claves = JSON.stringify([...pendientes, ...escalas].map((m) => m.clave));

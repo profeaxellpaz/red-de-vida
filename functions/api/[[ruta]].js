@@ -641,19 +641,23 @@ async function atender(request, env, avisar) {
   // La secretaría escribe, el pastor aprueba o corrige, y recién entonces la ven los guías
   if (recurso === 'supervisiones') {
     const pastores = (await db.prepare("SELECT id FROM usuarios WHERE rol = 'pastor' AND activo = 1").all()).results.map((x) => x.id);
-    // Sin ningún pastor activo, aprueba el administrador
-    const aprueba = u.rol === 'pastor' || (u.rol === 'admin' && !pastores.length);
+    // Nadie escribe ni aprueba la supervisión de una casa donde es guía
+    const esGuia = (id, casa) => id === casa.guia_id || id === casa.guia2_id;
+    // Aprueba un pastor; si no hay ninguno que no sea guía de esa casa, el administrador
+    const aprueba = (casa) => !esGuia(u.id, casa) && (u.rol === 'pastor' || (u.rol === 'admin' && pastores.every((p) => esGuia(p, casa))));
     const avisarGuias = (casa, fecha) => avisar({ usuarios: [casa.guia_id, casa.guia2_id].filter((x) => x !== u.id), vista: 'supervision',
       asunto: `Reporte de supervisión: ${casa.nombre}`,
       // El correo no lleva las anotaciones: se leen dentro de la plataforma
       lineas: [`Ya está disponible la supervisión del ${fecha} en ${casa.nombre}.`, 'Vea las anotaciones en la sección Supervisión y presione Enterado.'] });
 
     if (m === 'GET') {
-      // Pastor, secretaría y administrador ven todas; cada guía, solo las aprobadas de sus casas
-      const filtro = todo ? '' : 'WHERE s.aprobada IS NOT NULL AND (c.guia_id = ?1 OR c.guia2_id = ?1)';
+      // Pastor, secretaría y administrador ven todas; cada guía, solo las aprobadas de sus casas.
+      // De la casa donde uno es guía, aunque vea todo, no ve las pendientes.
+      const filtro = todo ? "WHERE s.aprobada IS NOT NULL OR (COALESCE(c.guia_id, '') <> ?1 AND COALESCE(c.guia2_id, '') <> ?1)"
+        : 'WHERE s.aprobada IS NOT NULL AND (c.guia_id = ?1 OR c.guia2_id = ?1)';
       const q = db.prepare(`SELECT s.*, c.nombre AS casa, c.guia_id, c.guia2_id, x.nombre AS autor, p.nombre AS aprobador FROM supervisiones s JOIN casas c ON c.id = s.casa_id
         LEFT JOIN usuarios x ON x.id = s.usuario_id LEFT JOIN usuarios p ON p.id = s.aprobada_por ${filtro} ORDER BY s.fecha DESC, s.creado DESC LIMIT 500`);
-      const filas = (await (todo ? q : q.bind(u.id)).all()).results;
+      const filas = (await q.bind(u.id).all()).results;
       const leidas = (await db.prepare('SELECT e.supervision_id, e.usuario_id, e.fecha, x.nombre FROM enterados e JOIN usuarios x ON x.id = e.usuario_id').all()).results;
       const nombres = new Map((await db.prepare('SELECT id, nombre FROM usuarios').all()).results.map((x) => [x.id, x.nombre]));
       return json(filas.map((f) => {
@@ -662,8 +666,8 @@ async function atender(request, env, avisar) {
         return { ...f, enterados: enterados.map((e) => ({ nombre: e.nombre, fecha: e.fecha })),
           sinLeer: guias.filter((g) => !enterados.some((e) => e.usuario_id === g)).map((g) => nombres.get(g)),
           porConfirmar: guias.includes(u.id) && !enterados.some((e) => e.usuario_id === u.id),
-          porAprobar: aprueba && !f.aprobada,
-          editable: aprueba || (todo && (f.usuario_id === u.id || u.rol === 'admin')) };
+          porAprobar: aprueba(f) && !f.aprobada,
+          editable: !esGuia(u.id, f) && (aprueba(f) || (todo && (f.usuario_id === u.id || u.rol === 'admin'))) };
       }));
     }
     // El guía confirma que leyó el reporte
@@ -678,9 +682,10 @@ async function atender(request, env, avisar) {
     exigir(!id || previa, 'Esa supervisión no existe.', 404);
     const casa = await db.prepare('SELECT id, nombre, guia_id, guia2_id FROM casas WHERE id = ?').bind(previa?.casa_id || String(b.casa_id ?? '')).first();
     exigir(casa, 'Elija la casa supervisada.');
+    exigir(!esGuia(u.id, casa), 'No puede supervisar una casa donde usted es guía.', 403);
 
     if (sub === 'aprobar') {
-      exigir(aprueba, 'Solo el Pastor puede aprobar.', 403);
+      exigir(aprueba(casa), 'Solo el Pastor puede aprobar.', 403);
       if (!previa.aprobada) {
         await db.prepare('UPDATE supervisiones SET aprobada = ?, aprobada_por = ? WHERE id = ?').bind(Date.now(), u.id, id).run();
         avisarGuias(casa, previa.fecha);
@@ -692,12 +697,13 @@ async function atender(request, env, avisar) {
       return json({ ok: true });
     }
 
-    exigir(!id || aprueba || previa.usuario_id === u.id || u.rol === 'admin', 'Solo quien la escribió o el Pastor pueden modificarla.', 403);
+    exigir(!id || aprueba(casa) || previa.usuario_id === u.id || u.rol === 'admin', 'Solo quien la escribió o el Pastor pueden modificarla.', 403);
     exigir(esFecha(b.fecha) && b.fecha <= hoyCR(), 'Elija la fecha de la visita; no puede ser futura.');
     const notas = ['positivas', 'negativas', 'mejoras'].map((k) => texto(b[k], 2000));
     exigir(notas.some(Boolean), 'Escriba al menos una anotación.');
     // Lo que guarda el pastor queda aprobado; si lo cambia otra persona vuelve a quedar pendiente
-    const aprobada = aprueba ? Date.now() : null, por = aprueba ? u.id : null;
+    const queda = aprueba(casa);
+    const aprobada = queda ? Date.now() : null, por = queda ? u.id : null;
     if (id) {
       await db.batch([
         db.prepare('UPDATE supervisiones SET fecha=?, positivas=?, negativas=?, mejoras=?, aprobada=?, aprobada_por=?, creado=? WHERE id=?').bind(b.fecha, ...notas, aprobada, por, Date.now(), id),
@@ -707,12 +713,13 @@ async function atender(request, env, avisar) {
       await db.prepare('INSERT INTO supervisiones (id,casa_id,fecha,usuario_id,positivas,negativas,mejoras,creado,aprobada,aprobada_por) VALUES (?,?,?,?,?,?,?,?,?,?)')
         .bind(uid(), casa.id, b.fecha, u.id, ...notas, Date.now(), aprobada, por).run();
     }
-    if (aprueba) {
+    if (queda) {
       avisarGuias(casa, b.fecha);
     } else {
-      const destinos = pastores.length ? pastores
+      const libres = pastores.filter((p) => !esGuia(p, casa));
+      const destinos = libres.length ? libres
         : (await db.prepare("SELECT id FROM usuarios WHERE rol = 'admin' AND activo = 1").all()).results.map((x) => x.id);
-      avisar({ usuarios: destinos.filter((x) => x !== u.id), vista: 'supervision', asunto: `Supervisión por aprobar: ${casa.nombre}`,
+      avisar({ usuarios: destinos.filter((x) => x !== u.id && !esGuia(x, casa)), vista: 'supervision', asunto: `Supervisión por aprobar: ${casa.nombre}`,
         lineas: [`${u.nombre} ${id ? 'modificó' : 'registró'} la supervisión del ${b.fecha} en ${casa.nombre}.`, 'Revísela en la sección Supervisión para que la vean los guías.'] });
     }
     return json({ ok: true });

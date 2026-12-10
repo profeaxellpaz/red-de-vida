@@ -409,9 +409,10 @@
   let rangoStats = 'cuatri';
   const inicioCuatri = () => { const h = new Date(); return iso(new Date(h.getFullYear(), Math.floor(h.getMonth() / 4) * 4, 1)); };
 
-  const barras = (filas) => {
+  // El porcentaje es sobre la suma de las barras, salvo que se indique la base (pasos que se incluyen entre sí)
+  const barras = (filas, base) => {
     const max = Math.max(1, ...filas.map((f) => f[1]));
-    const total = filas.reduce((s, f) => s + f[1], 0);
+    const total = base ?? filas.reduce((s, f) => s + f[1], 0);
     return `<div class="barras">${filas.map(([t, n, tono = '']) => `<div class="barra" title="${esc(t)}: ${n}${total ? ` (${Math.round(n * 100 / total)} %)` : ''}">
       <span>${esc(t)}</span><span class="pista"><i class="${tono}" style="width:${n * 100 / max}%"></i></span><b>${n}</b></div>`).join('')}</div>`;
   };
@@ -468,7 +469,7 @@
           ['Sin contacto, más de 48 h', tarde.length, 'mal'], ['Integradas', integradas], ['No continúan', fuera, 'neutro']])
           + `<p class="suave">Con seguimiento y fecha límite vencida: ${atrasadas}</p>`)}
         ${caja('Avance de las personas nuevas', barras([['Registradas', gente.length], ['Visitadas o llamadas', contactadas],
-          ['Integradas a una casa', enCasa], ['En Escuela de Formación', enEscuela, 'bien']]))}
+          ['Integradas a una casa', enCasa], ['En Escuela de Formación', enEscuela, 'bien']], gente.length))}
         ${caja('Personas nuevas por mes', columnas(meses))}
         ${caja('Asistencia por semana (presentes)', columnas(semanas))}
         ${caja('Registro de casas, cuatrimestre actual', barras(estados))}
@@ -769,17 +770,19 @@
     async supervision() {
       const [casas, notas] = await Promise.all([api('casas'), api('supervisiones')]);
       const puede = veTodo();
+      // La casa donde uno es guía no se puede supervisar
+      const supervisables = casas.filter((c) => c.activa && c.guia_id !== yo.id && c.guia2_id !== yo.id);
       if (casaSupervisada && !casas.some((c) => c.id === casaSupervisada)) casaSupervisada = '';
       const visibles = notas.filter((s) => !casaSupervisada || s.casa_id === casaSupervisada);
       const apruebo = yo.rol === 'pastor' || notas.some((s) => s.porAprobar);
       const editar = (s = {}) => ventana(s.id ? 'Editar supervisión: ' + s.casa : 'Nueva supervisión',
         `<p class="suave">${apruebo ? 'Al guardar queda aprobada y los guías la podrán ver.' : 'Los guías la verán cuando el Pastor la apruebe.'}</p>`
-        + (s.id ? '' : lista('casa_id', 'Casa de Comunión', casas.filter((c) => c.activa).map((c) => [c.id, c.nombre]), s.casa_id))
+        + (s.id ? '' : lista('casa_id', 'Casa de Comunión', supervisables.map((c) => [c.id, c.nombre]), s.casa_id))
         + campo('fecha', 'Fecha de la visita', s.fecha || iso(), `type="date" max="${iso()}" required`)
         + PARTES_SUPERVISION.map(([k, t]) => area(k, t, s[k])).join(''),
         (d) => api(s.id ? 'supervisiones/' + s.id : 'supervisiones', 'POST', d));
       const ultima = (c) => notas.find((s) => s.casa_id === c.id)?.fecha;
-      return [`${cabeza('Supervisión', puede && casas.some((c) => c.activa) ? '<button class="boton lleno" data-nueva="1">Nueva supervisión</button>' : '')}
+      return [`${cabeza('Supervisión', puede && supervisables.length ? '<button class="boton lleno" data-nueva="1">Nueva supervisión</button>' : '')}
         ${casas.length > 1 || puede ? `<div class="rejilla" style="margin-bottom:18px">${casas.filter((c) => c.activa).map((c) => `<button class="fila ${c.id === casaSupervisada ? 'elegida' : ''}" data-casa="${c.id}">
           <b>${esc(c.nombre)}</b>${ultima(c) ? `<span class="chip verde">${fecha(ultima(c))}</span>` : '<span class="chip">Sin supervisar</span>'}</button>`).join('')}</div>` : ''}
         ${visibles.map((s) => `<article class="tarjeta" style="margin-bottom:14px"><h2>${esc(s.casa)}</h2><p class="suave">${fecha(s.fecha)} · Supervisó: ${esc(s.autor)}</p>
