@@ -770,8 +770,8 @@
     async supervision() {
       const [casas, notas] = await Promise.all([api('casas'), api('supervisiones')]);
       const puede = veTodo();
-      // La casa donde uno es guía no se puede supervisar
-      const supervisables = casas.filter((c) => c.activa && c.guia_id !== yo.id && c.guia2_id !== yo.id);
+      // Salvo el pastor, nadie supervisa la casa donde es guía
+      const supervisables = casas.filter((c) => c.activa && (yo.rol === 'pastor' || (c.guia_id !== yo.id && c.guia2_id !== yo.id)));
       if (casaSupervisada && !casas.some((c) => c.id === casaSupervisada)) casaSupervisada = '';
       const visibles = notas.filter((s) => !casaSupervisada || s.casa_id === casaSupervisada);
       const apruebo = yo.rol === 'pastor' || notas.some((s) => s.porAprobar);

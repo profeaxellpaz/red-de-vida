@@ -181,12 +181,13 @@ export async function recordatorios(env) {
     escalas.push({ clave: `enterado:${s.id}:${s.aprobada}:${s.guia}`, nivel: 2, para: [s.guia], linea: `${s.casa}: lea la supervisión del ${s.fecha} en la sección Supervisión y presione Enterado.` });
   }
 
-  // Supervisiones sin aprobar: a los 2 días se le recuerda al pastor (nunca a quien es guía de esa casa)
+  // Supervisiones sin aprobar: a los 2 días se le recuerda al pastor
   const admins = (await todas("SELECT id FROM usuarios WHERE activo = 1 AND rol = 'admin'")).map((u) => u.id);
   const sinAprobar = await todas('SELECT s.id, s.fecha, s.creado, c.nombre AS casa, c.guia_id, c.guia2_id FROM supervisiones s JOIN casas c ON c.id = s.casa_id WHERE s.aprobada IS NULL AND s.creado <= ?', Date.now() - 2 * 864e5);
   for (const s of sinAprobar) {
     const libre = (id) => id !== s.guia_id && id !== s.guia2_id;
-    const quienes = pastores.filter(libre).length ? pastores.filter(libre) : admins.filter(libre);
+    // Sin pastor activo la lista trae a los administradores, y ahí no cuenta quien es guía de la casa
+    const quienes = pastores.filter((id) => !admins.includes(id) || libre(id));
     escalas.push({ clave: `aprobar:${s.id}:${s.creado}`, nivel: 2, para: quienes, linea: `${s.casa}: la supervisión del ${s.fecha} espera su aprobación en la sección Supervisión.` });
   }
 
