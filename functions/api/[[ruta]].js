@@ -38,14 +38,16 @@ async function abrirSesion(db, usuario) {
 }
 
 // ---------- Alcance según el rol ----------
+// El reporte semanal lo envían los guías de la casa; el pastor y el administrador, el de cualquiera
+const puedeReportar = (u, c) => u.rol === 'pastor' || u.rol === 'admin' || u.id === c.guia_id || u.id === c.guia2_id;
 async function casasDe(db, u) {
-  const filtro = VEN_TODO.includes(u.rol) ? '' : u.rol === 'encargado' ? 'WHERE c.encargado_id = ?1' : 'WHERE c.guia_id = ?1 OR c.guia2_id = ?1';
+  const filtro = VEN_TODO.includes(u.rol) ? '' : u.rol === 'encargado' ? 'WHERE c.encargado_id = ?1 OR c.guia_id = ?1 OR c.guia2_id = ?1' : 'WHERE c.guia_id = ?1 OR c.guia2_id = ?1';
   const q = db.prepare(`SELECT c.*, NULLIF(CONCAT_WS(' y ', g.nombre, g2.nombre), '') AS guia, e.nombre AS encargado,
       (SELECT COUNT(*) FROM integrantes i WHERE i.casa_id = c.id AND i.activo = 1) AS total,
       (SELECT GROUP_CONCAT(i.nombre, '|') FROM integrantes i WHERE i.casa_id = c.id AND i.activo = 1) AS miembros
     FROM casas c LEFT JOIN usuarios g ON g.id = c.guia_id LEFT JOIN usuarios g2 ON g2.id = c.guia2_id LEFT JOIN usuarios e ON e.id = c.encargado_id
     ${filtro} ORDER BY c.nombre`);
-  return (await (filtro ? q.bind(u.id) : q).all()).results;
+  return (await (filtro ? q.bind(u.id) : q).all()).results.map((c) => ({ ...c, reporta: puedeReportar(u, c) }));
 }
 async function exigirCasa(db, u, casaId) {
   const casa = (await casasDe(db, u)).find((c) => c.id === casaId);
@@ -403,7 +405,7 @@ async function atender(request, env, avisar) {
         GROUP BY r.id ORDER BY r.fecha DESC, c.nombre LIMIT 500`).all()).results;
       return json(filas.filter((r) => visibles.has(r.casa_id)));
     }
-    await exigirCasa(db, u, b.casa_id);
+    exigir((await exigirCasa(db, u, b.casa_id)).reporta, 'El reporte de esta casa lo envían sus guías o el Pastor.', 403);
     exigir(esFecha(b.fecha), 'Elija la fecha de la reunión.');
     const ofrenda = Number(b.ofrenda || 0), visitas = Number(b.visitas || 0);
     exigir(Number.isInteger(ofrenda) && ofrenda >= 0 && Number.isInteger(visitas) && visitas >= 0,

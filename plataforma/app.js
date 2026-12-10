@@ -522,7 +522,7 @@
           ${cifra(personas.filter((p) => p.estado === 'seguimiento').length, 'Personas en seguimiento')}</div>
         <h2 style="margin:28px 0 12px">Reportes pendientes</h2>
         <div class="filas">${pendientes.map((c) => `<div class="fila"><div><b>${esc(c.nombre)}</b><div class="suave">${esc(c.guia || 'Sin guía')}</div></div>
-          <button class="boton chico lleno" data-reportar="${c.id}">Hacer reporte</button></div>`).join('') || vacio('No hay reportes pendientes.')}</div>
+          ${c.reporta ? `<button class="boton chico lleno" data-reportar="${c.id}">Hacer reporte</button>` : '<span class="chip oro">Pendiente</span>'}</div>`).join('') || vacio('No hay reportes pendientes.')}</div>
         <h2 style="margin:28px 0 12px">No están llegando</h2>
         <div class="filas">${ausentes.map((i) => `<div class="fila"><div><b>${esc(i.nombre)}</b>
           <div class="suave">${esc(i.casa)} · ${i.faltas} reuniones seguidas, desde ${fecha(i.desde)}${i.justificadas ? ` · ${i.justificadas} ${i.justificadas === 1 ? 'justificada' : 'justificadas'}` : ''}</div></div>
@@ -663,11 +663,15 @@
         api(`casas/${casaElegida}/integrantes`), api(`reportes?casa=${casaElegida}&fecha=${fechaElegida}`)]);
       const marcas = Object.fromEntries(asistencias.map((a) => [a.integrante_id, a]));
       const r = reporte || {};
+      // Quien no es guía de la casa solo consulta (salvo el pastor y el administrador)
+      const puede = casas.find((c) => c.id === casaElegida).reporta;
       return [`${cabeza('Reporte de Casa de Comunión')}
         <form class="tarjeta" id="rep">
           <div class="dos"><div>${lista('casa_id', 'Casa', casas.map((c) => [c.id, c.nombre]), casaElegida)}</div>
           <div>${campo('fecha', 'Fecha de la reunión', fechaElegida, 'type="date" required')}</div></div>
-          ${reporte ? `<p style="margin-top:14px"><span class="chip oro">Ya enviado por ${esc(reporte.autor)}. Al guardar se actualiza el mismo reporte.</span></p>` : ''}
+          ${reporte ? `<p style="margin-top:14px"><span class="chip oro">Ya enviado por ${esc(reporte.autor)}.${puede ? ' Al guardar se actualiza el mismo reporte.' : ''}</span></p>` : ''}
+          ${puede ? '' : `<p class="suave" style="margin-top:14px">Solo consulta: el reporte de esta casa lo envían sus guías o el Pastor.${reporte ? '' : ' Todavía no hay reporte de esta fecha.'}</p>`}
+          <div data-cuerpo ${puede || reporte ? '' : 'hidden'}>
           <h2 style="margin:22px 0 10px">Asistencia</h2>
           <div class="filas">${gente.map((i) => `<div class="fila" data-persona="${i.id}"><div><b>${esc(i.nombre)}</b></div>
             <div class="estados">${[['presente', 'Presente'], ['ausente', 'Ausente'], ['justificado', 'Justificado']].map(([e, t]) =>
@@ -678,7 +682,8 @@
           <div class="dos"><div>${campo('ofrenda', 'Ofrenda (Corbán) en colones', r.ofrenda ?? '', 'type="number" min="0" step="1" inputmode="numeric"')}</div>
           <div>${campo('visitas', 'Cantidad de visitas', r.visitas ?? '', 'type="number" min="0" step="1" inputmode="numeric"')}</div></div>
           ${campo('tema', 'Tema compartido', r.tema)}${area('observaciones', 'Observaciones', r.observaciones)}
-          <div class="acciones">${reporte ? '<button type="button" class="boton" data-imprimir="1">Imprimir / PDF</button>' : ''}<button class="boton lleno">${reporte ? 'Actualizar reporte' : 'Enviar reporte'}</button></div>
+          <div class="acciones">${reporte ? '<button type="button" class="boton" data-imprimir="1">Imprimir / PDF</button>' : ''}${puede ? `<button class="boton lleno">${reporte ? 'Actualizar reporte' : 'Enviar reporte'}</button>` : ''}</div>
+          </div>
         </form>
         <h2 style="margin:28px 0 12px">Reportes anteriores</h2>
         <div class="filas">${historial.map((h) => `<div class="fila"><div><b>${esc(h.casa)}</b><div class="suave">${fecha(h.fecha)}</div></div>
@@ -693,6 +698,7 @@
           $$('button[data-e]', f).forEach((x) => x.setAttribute('aria-pressed', x === b));
           $('[data-motivo]', f).hidden = b.dataset.e === 'presente';
         })));
+        if (!puede) $$('[data-cuerpo] input, [data-cuerpo] textarea, [data-e]', form).forEach((x) => (x.disabled = true));
         alClic(el, 'imprimir', () => imprimirReporte(casas.find((c) => c.id === casaElegida), reporte, gente, marcas));
         alClic(el, 'abrir', (v) => { [casaElegida, fechaElegida] = v.split('|'); scrollTo(0, 0); return pintar(); });
         form.onsubmit = intentar(async (e) => {
