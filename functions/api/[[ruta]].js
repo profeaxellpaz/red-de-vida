@@ -11,6 +11,7 @@ let conTabla = false;
 const prepararTabla = async (db) => {
   if (conTabla) return;
   await db.prepare('CREATE TABLE IF NOT EXISTS aceptaciones (usuario_id TEXT NOT NULL, version TEXT NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (usuario_id, version))').run();
+  await db.prepare('CREATE TABLE IF NOT EXISTS actividades_ocultas (actividad_id TEXT PRIMARY KEY)').run();
   conTabla = true;
 };
 // La sesión vence sin actividad: 10 minutos en pantalla, con 1 de margen para el aviso de actividad
@@ -154,6 +155,13 @@ async function atender(request, env, avisar) {
   const token = (request.headers.get('cookie') || '').match(/(?:^|; )sesion=([^;]+)/)?.[1];
 
   // ---------- Sin sesión ----------
+  // Agenda de la página principal: solo actividades generales y abiertas; nunca las de una casa ni las reuniones internas
+  if (recurso === 'agenda' && m === 'GET') {
+    const filas = (await db.prepare(`SELECT titulo, tipo, fecha, hora, lugar FROM actividades
+      WHERE casa_id IS NULL AND tipo NOT IN ('casa', 'guias', 'colaboradores', 'cumple') AND fecha BETWEEN ? AND ?
+        AND id NOT IN (SELECT actividad_id FROM actividades_ocultas) ORDER BY fecha, hora LIMIT 12`).bind(hoyCR(), hoyCR(60)).all()).results;
+    return json(filas);
+  }
   // Cola de correos: la consulta el script de Google con la clave compartida
   if (recurso === 'cola' && m === 'POST') {
     // El límite es por origen: quien adivina queda frenado sin detener el correo de la iglesia
@@ -853,7 +861,8 @@ async function atender(request, env, avisar) {
     if (m === 'GET') {
       const desde = url.searchParams.get('desde'), hasta = url.searchParams.get('hasta');
       exigir(esFecha(desde) && esFecha(hasta), 'Periodo no válido.');
-      const filas = (await db.prepare(`SELECT a.*, c.nombre AS casa FROM actividades a LEFT JOIN casas c ON c.id = a.casa_id
+      const filas = (await db.prepare(`SELECT a.*, c.nombre AS casa, EXISTS (SELECT 1 FROM actividades_ocultas o WHERE o.actividad_id = a.id) AS oculta
+        FROM actividades a LEFT JOIN casas c ON c.id = a.casa_id
         WHERE a.fecha BETWEEN ? AND ? ORDER BY a.fecha, a.hora`).bind(desde, hasta).all()).results;
       return json(filas.filter((a) => !a.casa_id || visibles.has(a.casa_id))
         .map((a) => ({ ...a, editable: puede(a.casa_id) })));
@@ -861,7 +870,7 @@ async function atender(request, env, avisar) {
     if (m === 'DELETE') {
       const a = await db.prepare('SELECT casa_id FROM actividades WHERE id = ?').bind(id).first();
       exigir(a && puede(a.casa_id), 'No tiene permiso.', 403);
-      await db.prepare('DELETE FROM actividades WHERE id = ?').bind(id).run();
+      await db.batch([db.prepare('DELETE FROM actividades WHERE id = ?').bind(id), db.prepare('DELETE FROM actividades_ocultas WHERE actividad_id = ?').bind(id)]);
       return json({ ok: true });
     }
     const casaId = b.casa_id || null, titulo = texto(b.titulo);
@@ -869,15 +878,17 @@ async function atender(request, env, avisar) {
     const fechas = Array.isArray(b.fechas) ? (id ? b.fechas.slice(0, 1) : b.fechas) : [];
     exigir(titulo && fechas.length && fechas.length <= 20 && fechas.every(esFecha), 'Complete el título y la fecha.');
     const tipo = texto(b.tipo, 20), hora = texto(b.hora, 10), lugar = texto(b.lugar);
+    const ids = id ? [id] : fechas.map(() => uid());
     if (id) {
       const previa = await db.prepare('SELECT casa_id FROM actividades WHERE id = ?').bind(id).first();
       exigir(previa && puede(previa.casa_id), 'No tiene permiso para esa actividad.', 403);
       await db.prepare('UPDATE actividades SET casa_id=?, tipo=?, titulo=?, fecha=?, hora=?, lugar=? WHERE id=?')
         .bind(casaId, tipo, titulo, fechas[0], hora, lugar, id).run();
     } else {
-      await db.batch(fechas.map((f) => db.prepare('INSERT INTO actividades VALUES (?,?,?,?,?,?,?)')
-        .bind(uid(), casaId, tipo, titulo, f, hora, lugar)));
+      await db.batch(fechas.map((f, n) => db.prepare('INSERT INTO actividades VALUES (?,?,?,?,?,?,?)')
+        .bind(ids[n], casaId, tipo, titulo, f, hora, lugar)));
     }
+    await db.batch(ids.map((x) => db.prepare(b.publica === '0' ? 'INSERT OR IGNORE INTO actividades_ocultas VALUES (?)' : 'DELETE FROM actividades_ocultas WHERE actividad_id = ?').bind(x)));
     // Las generales avisan a todos los usuarios; las de una casa, a sus guías
     const c = casaId && await db.prepare('SELECT nombre, guia_id, guia2_id FROM casas WHERE id = ?').bind(casaId).first();
     const destinos = c ? [c.guia_id, c.guia2_id]

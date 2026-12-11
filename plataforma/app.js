@@ -1074,6 +1074,8 @@
           + campo('titulo', 'Título', a.titulo, 'required')
           + `<div class="dos"><div>${campo('fecha', 'Fecha', a.fecha || calDia, 'type="date" required')}</div>
              <div>${campo('hora', 'Hora', a.hora, 'type="time"')}</div></div>` + campo('lugar', 'Lugar', a.lugar)
+          + (veTodo() ? lista('publica', 'Página principal de la iglesia', [['1', 'Mostrar a los visitantes'], ['0', 'No mostrar']], a.oculta ? '0' : '1')
+            + '<p class="suave">Solo aparecen las actividades de toda la Red de Vida. Las reuniones de guías y colaboradores, los cumpleaños y las actividades de una casa nunca se publican. No escriba nombres de personas en el título.</p>' : '')
           + (a.id ? '' : '<label><input type="checkbox" name="semanal">Repetir cada semana hasta que termine el cuatrimestre</label>'),
           (d) => {
             const fechas = [d.fecha];

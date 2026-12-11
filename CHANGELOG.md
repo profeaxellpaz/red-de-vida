@@ -5,6 +5,7 @@
 - Política de Privacidad y Términos y Condiciones; cada usuario los acepta al ingresar.
 - Banner de cookies con Aceptar y Rechazar.
 - Barra del celular sin palabras encimadas.
+- Próximas actividades del cronograma en la página principal.
 
 ## 2.0 — 10 de diciembre de 2026
 

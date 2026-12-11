@@ -62,3 +62,4 @@ CREATE TABLE IF NOT EXISTS colaboradores (id TEXT PRIMARY KEY, nombre TEXT NOT N
 CREATE TABLE IF NOT EXISTS eventos (id TEXT PRIMARY KEY, tipo TEXT NOT NULL, titulo TEXT NOT NULL, fecha TEXT NOT NULL, hora TEXT NOT NULL DEFAULT '', creado_por TEXT, UNIQUE (titulo, fecha, hora));
 CREATE TABLE IF NOT EXISTS asistencia_colaboradores (evento_id TEXT NOT NULL REFERENCES eventos(id), colaborador_id TEXT NOT NULL REFERENCES colaboradores(id), estado TEXT NOT NULL CHECK (estado IN ('presente','tarde','ausente','justificado')), motivo TEXT, PRIMARY KEY (evento_id, colaborador_id));
 CREATE TABLE IF NOT EXISTS aceptaciones (usuario_id TEXT NOT NULL, version TEXT NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (usuario_id, version));
+CREATE TABLE IF NOT EXISTS actividades_ocultas (actividad_id TEXT PRIMARY KEY);

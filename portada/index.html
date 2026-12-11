@@ -96,6 +96,12 @@
     cite { display: block; margin-top: 12px; font-size: .85rem; font-style: normal; color: var(--suave); }
     .hora { font-size: clamp(1.8rem, 4vw, 3rem); font-weight: 800; }
     .boton { overflow-wrap: anywhere; }
+    .proximas-titulo { margin: 40px 0 16px; }
+    .proximas { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+    .proximas li { display: flex; gap: 16px; align-items: center; padding: 18px; border-radius: 22px; background: var(--capa); border: 1px solid var(--linea); overflow-wrap: anywhere; }
+    .proximas .dia { flex: 0 0 60px; text-align: center; font-weight: 800; line-height: 1.1; text-transform: uppercase; font-size: .75rem; color: var(--oro); }
+    .proximas .dia strong { display: block; font-size: 1.9rem; color: #fff; }
+    .proximas small { display: block; color: var(--suave); }
     .pronto { display: inline-block; margin-top: 18px; padding: 5px 12px; border-radius: 999px;
       border: 1px solid var(--linea); color: var(--suave); font-size: .75rem; font-weight: 700; }
 
@@ -277,6 +283,10 @@
           <p class="hora color">7:00 – 9:00 p. m.</p>
         </article>
       </div>
+      <div id="proximas" hidden>
+        <h3 class="proximas-titulo">Próximas actividades</h3>
+        <ul class="proximas"></ul>
+      </div>
     </section>
 
     <section id="sedes" class="contenido aparece">
@@ -318,6 +328,29 @@
   </footer>
 
   <script>
+    // Cronograma que se edita en Red de Vida: se vuelve a consultar cada minuto y al regresar a la página
+    let vista = '';
+    const sincronizar = () => document.hidden || fetch('/api/agenda', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((lista) => {
+      if (!lista || JSON.stringify(lista) === vista) return;
+      vista = JSON.stringify(lista);
+      const nodo = (etiqueta, texto, clase) => { const e = document.createElement(etiqueta); e.textContent = texto || ''; if (clase) e.className = clase; return e; };
+      const hora = (h) => { const [a, m] = String(h || '').split(':').map(Number); return h ? `${a % 12 || 12}:${String(m).padStart(2, '0')} ${a < 12 ? 'a. m.' : 'p. m.'}` : ''; };
+      const caja = document.querySelector('#proximas');
+      caja.querySelector('ul').replaceChildren();
+      for (const x of lista) {
+        const f = new Date(x.fecha + 'T12:00'), parte = (o) => f.toLocaleDateString('es-CR', o).replace('.', '');
+        const li = document.createElement('li'), dia = nodo('div', parte({ weekday: 'short' }), 'dia'), datos = document.createElement('div');
+        dia.append(nodo('strong', String(f.getDate())), parte({ month: 'short' }));
+        datos.append(nodo('b', x.titulo), nodo('small', [hora(x.hora), x.lugar].filter(Boolean).join(' · ')));
+        li.append(dia, datos);
+        caja.querySelector('ul').append(li);
+      }
+      caja.hidden = !lista.length;
+    }).catch(() => { /* sin conexión se muestran solo los horarios fijos */ });
+    sincronizar();
+    setInterval(sincronizar, 60000);
+    document.addEventListener('visibilitychange', sincronizar);
+
     document.documentElement.classList.add('js');
 
     const barra = document.querySelector('.barra');
