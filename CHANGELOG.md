@@ -1,5 +1,11 @@
 # Red de Vida — Historial de versiones
 
+## 2.0, cambios del 11 de diciembre de 2026
+
+- Política de Privacidad y Términos y Condiciones; cada usuario los acepta al ingresar.
+- Banner de cookies con Aceptar y Rechazar.
+- Barra del celular sin palabras encimadas.
+
 ## 2.0 — 10 de diciembre de 2026
 
 Plataforma para las Casas de Comunión de la Iglesia Casa de Comunión (www.casasdecomunion.org).

@@ -1,0 +1,17 @@
+/* Banner de cookies */
+.cookies { position: fixed; z-index: 1000; left: 12px; right: 12px; bottom: 12px; max-width: 760px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  padding: 16px; border-radius: 18px; background: #fff; color: #14151f; border: 1px solid #d5d7e2; box-shadow: 0 10px 40px rgba(0,0,0,.35); font: 500 14px/1.45 'Plus Jakarta Sans', system-ui, sans-serif; }
+.cookies p { flex: 1 1 280px; margin: 0; }
+.cookies a { color: #2452c9; }
+.cookies div { flex: 1 1 240px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* Los dos botones son idénticos: ninguno se destaca sobre el otro */
+.cookies button { min-height: 46px; padding: 10px; border-radius: 999px; border: 2px solid #14151f; background: #14151f; color: #fff; font: 700 14px/1 inherit; font-family: inherit; cursor: pointer; }
+.enlace-cookies { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+@media print { .cookies { display: none; } }
+/* Páginas legales */
+body.legal { margin: 0; background: #fff; color: #14151f; font: 16px/1.65 'Plus Jakarta Sans', system-ui, sans-serif; }
+.legal main { max-width: 760px; margin: 0 auto; padding: 24px 18px 60px; }
+.legal a, .legal .enlace-cookies { color: #2452c9; }
+.legal h1 { line-height: 1.2; margin-bottom: 4px; }
+.legal h2 { font-size: 1.1rem; margin: 28px 0 8px; }
+.legal .fecha { color: #5b5e70; margin-top: 0; }

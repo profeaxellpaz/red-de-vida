@@ -15,7 +15,9 @@
   let yo = null;
   const PIE = '<footer class="version">Red de Vida · Versión 2.0 · Iglesia Casa de Comunión</footer>';
   // Preferencias de este dispositivo: tema y menú lateral
-  const preferencia = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+  // Las preferencias de pantalla solo se guardan si la persona aceptó las cookies (ver /legal.js)
+  const OPCIONALES = ['tema', 'menu', 'calendario'];
+  const preferencia = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : OPCIONALES.includes(k) && localStorage.getItem('cookies') !== 'aceptadas' ? null : localStorage.setItem(k, v); } catch { return null; } };
   function aplicarTema(tema) {
     document.documentElement.dataset.tema = tema;
     $('meta[name=theme-color]').content = tema === 'claro' ? '#f4f5fa' : '#07080f';
@@ -79,10 +81,11 @@
   const cabeza = (titulo, extra = '') => `<div class="cabeza"><h1>${titulo}</h1><div class="herramientas">${extra}</div></div>`;
 
   // ---------- Acceso ----------
+  const LEGALES = '<p class="legales"><a href="/privacidad" target="_blank" rel="noopener">Privacidad</a> · <a href="/terminos" target="_blank" rel="noopener">Términos</a> · <button type="button" class="enlace-cookies" data-cookies>Cookies</button></p>';
   function formularioAcceso(titulo, nota, cuerpo, boton, enviar) {
     $('#app').innerHTML = `<div class="acceso"><form><img src="/logo-icc.svg" alt="Casa de Comunión">
       <h2>${titulo}</h2><p class="suave">${nota}</p>${cuerpo}<button class="boton lleno">${boton}</button>
-      <p class="error" role="alert"></p></form></div>`;
+      <p class="error" role="alert"></p></form>${LEGALES}</div>`;
     const form = $('#app form');
     form.onsubmit = async (e) => {
       e.preventDefault();
@@ -136,6 +139,23 @@
     + campo('nueva', 'Contraseña nueva', '', 'type="password" required minlength="8" autocomplete="new-password"'),
     'Guardar', (d) => entrarCon('clave', d));
 
+  // Primero se muestran los textos completos; sin aceptarlos no se entra
+  async function pantallaTerminos() {
+    const textos = await Promise.all(['/terminos', '/privacidad'].map(async (r) => {
+      const pagina = await fetch(r);
+      const articulo = new DOMParser().parseFromString(await pagina.text(), 'text/html').querySelector('article');
+      if (!pagina.ok || !articulo) throw new Error('No se pudieron cargar los términos. Revise su conexión y recargue la página.');
+      return articulo.innerHTML;
+    }));
+    formularioAcceso('Antes de continuar', 'Lea los Términos y Condiciones y la Política de Privacidad.',
+      `<div class="texto-legal" tabindex="0">${textos.join('<hr>')}</div>
+      <label class="acepto"><input type="checkbox" name="acepto" required><span>Leí y acepto los Términos y Condiciones y la Política de Privacidad, y consiento el tratamiento de mis datos personales.</span></label>`,
+      'Aceptar y continuar', () => entrarCon('aceptar', {}));
+    $('#app form').classList.add('terminos');
+    $('#app form').insertAdjacentHTML('beforeend', '<button type="button" class="enlace">No acepto, salir</button>');
+    $('#app .enlace').onclick = intentar(async () => { await api('salir', 'POST', {}); yo = null; pantallaAcceso(); });
+  }
+
   function reingresar() {
     if ($('#reacceso')) return;
     const anterior = yo.id;
@@ -149,7 +169,7 @@
       e.preventDefault();
       try {
         const x = (await api('entrar', 'POST', Object.fromEntries(new FormData(e.target)))).usuario;
-        if (x.id !== anterior || x.debeCambiar) return location.reload();
+        if (x.id !== anterior || x.debeCambiar || !x.terminos) return location.reload();
         yo = x; marcarActividad(); capa.remove(); aviso('Listo. Vuelva a presionar Guardar.');
       } catch (err) { $('.error', capa).textContent = err.message; }
     };
@@ -192,6 +212,7 @@
 
   async function arrancar() {
     if (yo.debeCambiar) return pantallaCambio();
+    if (!yo.terminos) return pantallaTerminos();
     const secciones = Object.entries(VISTAS).filter(([k]) => k !== 'avisos' && permitida(k));
     const abajo = ([k]) => (PRINCIPALES[yo.rol] || PRINCIPALES.guia).includes(k);
     $('#app').innerHTML = `<div class="marco"><aside class="lateral">
@@ -202,7 +223,7 @@
       <div class="cuenta" id="cuenta"><div class="mas-lista">${secciones.filter((x) => !abajo(x)).map((x) => enlace(x)).join('')}</div><span>${esc(yo.nombre)}<br><span class="suave">${ROLES[yo.rol]}</span><br></span>
         <button class="boton chico" id="tema"></button><button class="boton chico" id="ocultarMenu">⟨ Ocultar menú</button>
         ${instalada() ? '' : '<button class="boton chico" id="instalar">Instalar app</button>'}<button class="boton chico" id="miClave">Contraseña</button><button class="boton chico" id="salir">Salir</button></div>
-      </aside><button class="boton mostrar-menu" id="mostrarMenu" aria-label="Mostrar menú" title="Mostrar menú">☰</button><a class="boton campana flotante" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a><main><div id="vista"></div>${PIE}</main></div>`;
+      </aside><button class="boton mostrar-menu" id="mostrarMenu" aria-label="Mostrar menú" title="Mostrar menú">☰</button><a class="boton campana flotante" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a><main><div id="vista"></div>${PIE}${LEGALES}</main></div>`;
     aplicarTema(document.documentElement.dataset.tema);
     $('#tema').onclick = () => { const t = document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro'; preferencia('tema', t); aplicarTema(t); };
     $('#ocultarMenu').onclick = () => menuVisible(false);
@@ -227,7 +248,7 @@
 
   const contar = (n) => $$('.campana b').forEach((b) => { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; });
   async function revisarAvisos() {
-    if (!yo || yo.debeCambiar || document.hidden) return;
+    if (!yo || yo.debeCambiar || !yo.terminos || document.hidden) return;
     try { contar((await api('notificaciones')).sinLeer); } catch { /* se reintenta en la siguiente vuelta */ }
   }
   setInterval(revisarAvisos, 60000);

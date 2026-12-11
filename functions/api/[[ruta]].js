@@ -4,6 +4,15 @@ import { enviar, enviarRecuperacion, revisar, faltanDatos, BUZON } from '../_avi
 const ROLES = ['admin', 'pastor', 'encargado', 'gestor', 'guia'];
 const VEN_TODO = ['admin', 'pastor', 'gestor'];
 const SESION_DIAS = 7;
+// Al cambiar esta fecha, todos vuelven a leer y aceptar los términos
+const TERMINOS = '2026-12-11';
+// La tabla de aceptaciones se crea sola la primera vez, así publicar no depende de la consola de la base
+let conTabla = false;
+const prepararTabla = async (db) => {
+  if (conTabla) return;
+  await db.prepare('CREATE TABLE IF NOT EXISTS aceptaciones (usuario_id TEXT NOT NULL, version TEXT NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (usuario_id, version))').run();
+  conTabla = true;
+};
 // La sesión vence sin actividad: 10 minutos en pantalla, con 1 de margen para el aviso de actividad
 const INACTIVIDAD = 11 * 6e4;
 
@@ -30,13 +39,14 @@ const cookie = (token, segundos) => `sesion=${token}; Path=/api; HttpOnly; Secur
 const json = (datos, estado = 200, extra = {}) => new Response(JSON.stringify(datos), {
   status: estado, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...extra }
 });
-const publico = (u) => ({ id: u.id, nombre: u.nombre, correo: u.correo, rol: u.rol, debeCambiar: !!u.debe_cambiar });
+const publico = (u) => ({ id: u.id, nombre: u.nombre, correo: u.correo, rol: u.rol, debeCambiar: !!u.debe_cambiar, terminos: !!u.acepto });
 
 async function abrirSesion(db, usuario) {
   const token = uid() + uid();
   await db.prepare('INSERT INTO sesiones VALUES (?,?,?)')
     .bind(await sha(token), usuario.id, Date.now() + INACTIVIDAD).run();
-  return json({ usuario: publico(usuario) }, 200, { 'set-cookie': cookie(token, SESION_DIAS * 86400) });
+  const acepto = await db.prepare('SELECT 1 FROM aceptaciones WHERE usuario_id = ? AND version = ?').bind(usuario.id, TERMINOS).first();
+  return json({ usuario: publico({ ...usuario, acepto }) }, 200, { 'set-cookie': cookie(token, SESION_DIAS * 86400) });
 }
 
 // ---------- Alcance según el rol ----------
@@ -140,6 +150,7 @@ async function atender(request, env, avisar) {
   // El encabezado propio impide que otro sitio envíe cambios usando la sesión
   exigir(m === 'GET' || request.headers.get('x-app') === '1', 'Solicitud no permitida.', 403);
   const b = m === 'GET' ? {} : await request.json().catch(() => ({}));
+  await prepararTabla(db);
   const token = (request.headers.get('cookie') || '').match(/(?:^|; )sesion=([^;]+)/)?.[1];
 
   // ---------- Sin sesión ----------
@@ -224,8 +235,8 @@ async function atender(request, env, avisar) {
   }
 
   // ---------- Con sesión ----------
-  const u = token && await db.prepare(`SELECT u.* FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
-    WHERE s.token_hash = ?1 AND s.expira > ?2 AND s.expira <= ?3 AND u.activo = 1`).bind(await sha(token), Date.now(), Date.now() + INACTIVIDAD).first();
+  const u = token && await db.prepare(`SELECT u.*, EXISTS (SELECT 1 FROM aceptaciones a WHERE a.usuario_id = u.id AND a.version = ?4) AS acepto FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
+    WHERE s.token_hash = ?1 AND s.expira > ?2 AND s.expira <= ?3 AND u.activo = 1`).bind(await sha(token), Date.now(), Date.now() + INACTIVIDAD, TERMINOS).first();
   exigir(u, 'Inicie sesión.', 401);
   // La consulta automática de notificaciones no cuenta como actividad
   if (!(recurso === 'notificaciones' && m === 'GET')) {
@@ -239,6 +250,11 @@ async function atender(request, env, avisar) {
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
   if (recurso === 'yo') return json({ usuario: publico(u) });
+  if (recurso === 'aceptar' && m === 'POST') {
+    await db.prepare('INSERT OR IGNORE INTO aceptaciones (usuario_id, version, fecha) VALUES (?,?,?)').bind(u.id, TERMINOS, Date.now()).run();
+    return json({ usuario: publico({ ...u, acepto: 1 }) });
+  }
+  exigir(u.acepto || recurso === 'clave', 'Debe aceptar los términos y condiciones.', 403);
   if (recurso === 'notificaciones') {
     if (m === 'GET') {
       const filas = (await db.prepare('SELECT id, asunto, texto, vista, creado, leida FROM notificaciones WHERE usuario_id = ? ORDER BY creado DESC LIMIT 50').bind(u.id).all()).results;
