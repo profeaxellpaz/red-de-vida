@@ -282,7 +282,10 @@ async function atender(request, env, avisar) {
       'Registros de casa': `SELECT c.nombre AS casa, r.anio, r.cuatri + 1 AS cuatrimestre, r.fecha_entrega, r.fecha_recibido, r.datos
         FROM registros r JOIN casas c ON c.id = r.casa_id ORDER BY r.anio, r.cuatri, c.nombre`,
       'Cronograma': `SELECT a.fecha, a.hora, a.titulo, a.tipo, COALESCE(c.nombre, 'General') AS para, a.lugar
-        FROM actividades a LEFT JOIN casas c ON c.id = a.casa_id ORDER BY a.fecha, a.hora`
+        FROM actividades a LEFT JOIN casas c ON c.id = a.casa_id ORDER BY a.fecha, a.hora`,
+      'Colaboradores': `SELECT nombre, telefono, ministerio, CASE activo WHEN 1 THEN 'sí' ELSE 'no' END AS activo FROM colaboradores ORDER BY nombre`,
+      'Asistencia colaboradores': `SELECT e.fecha, e.hora, e.titulo AS evento, c.nombre AS colaborador, a.estado, a.motivo FROM asistencia_colaboradores a
+        JOIN eventos e ON e.id = a.evento_id JOIN colaboradores c ON c.id = a.colaborador_id ORDER BY e.fecha, e.hora, c.nombre`
     };
     const nombres = Object.keys(hojas);
     const filas = await db.batch(nombres.map((n) => db.prepare(hojas[n])));
@@ -331,6 +334,77 @@ async function atender(request, env, avisar) {
   if (recurso === 'equipo') {
     if (!todo) return json([{ id: u.id, nombre: u.nombre, rol: u.rol }]);
     return json((await db.prepare('SELECT id,nombre,rol FROM usuarios WHERE activo = 1 ORDER BY nombre').all()).results);
+  }
+
+  // ---------- Asistencia de colaboradores de la iglesia (secretaría, pastor y administrador) ----------
+  if (recurso === 'colaboradores') {
+    exigir(todo, 'Solo la Secretaría, el Pastor o el Administrador.', 403);
+    if (m === 'GET') {
+      // Las cifras cuentan desde la fecha pedida
+      const desde = esFecha(url.searchParams.get('desde')) ? url.searchParams.get('desde') : '';
+      const cuenta = (estado) => `COALESCE(SUM(e.fecha >= ?1 AND a.estado = '${estado}'), 0)`;
+      return json((await db.prepare(`SELECT c.*, ${cuenta('presente')} AS presentes, ${cuenta('tarde')} AS tardes,
+          ${cuenta('ausente')} AS ausentes, ${cuenta('justificado')} AS justificados
+        FROM colaboradores c LEFT JOIN asistencia_colaboradores a ON a.colaborador_id = c.id LEFT JOIN eventos e ON e.id = a.evento_id
+        GROUP BY c.id ORDER BY c.nombre COLLATE NOCASE`).bind(desde).all()).results);
+    }
+    const datos = (x) => [texto(x.nombre), texto(x.telefono, 30), texto(x.ministerio)];
+    if (id) {
+      exigir(texto(b.nombre), 'Escriba el nombre.');
+      await db.prepare('UPDATE colaboradores SET nombre=?, telefono=?, ministerio=?, activo=? WHERE id=?')
+        .bind(...datos(b), b.activo === false ? 0 : 1, id).run();
+      return json({ ok: true });
+    }
+    // Uno o varios; quien ya está en el banco no se repite
+    const lista = (Array.isArray(b.lista) ? b.lista : [b]).filter((x) => texto(x?.nombre));
+    exigir(lista.length && lista.length <= 300, 'Escriba al menos un nombre (máximo 300 a la vez).');
+    const vistos = new Set((await db.prepare('SELECT nombre FROM colaboradores').all()).results.map((x) => x.nombre.toLowerCase()));
+    const nuevos = lista.filter((x) => { const n = texto(x.nombre).toLowerCase(); return !vistos.has(n) && vistos.add(n); });
+    if (nuevos.length) await db.batch(nuevos.map((x) => db.prepare('INSERT INTO colaboradores (id,nombre,telefono,ministerio) VALUES (?,?,?,?)').bind(uid(), ...datos(x))));
+    return json({ agregados: nuevos.length, repetidos: lista.length - nuevos.length });
+  }
+  if (recurso === 'eventos') {
+    exigir(todo, 'Solo la Secretaría, el Pastor o el Administrador.', 403);
+    if (m === 'GET' && !id) {
+      return json((await db.prepare(`SELECT e.*, COALESCE(SUM(a.estado = 'presente'), 0) AS presentes, COALESCE(SUM(a.estado = 'tarde'), 0) AS tardes,
+          COALESCE(SUM(a.estado = 'ausente'), 0) AS ausentes, COALESCE(SUM(a.estado = 'justificado'), 0) AS justificados
+        FROM eventos e LEFT JOIN asistencia_colaboradores a ON a.evento_id = e.id
+        GROUP BY e.id ORDER BY e.fecha DESC, e.hora DESC LIMIT 300`).all()).results);
+    }
+    if (!id) {
+      const titulo = texto(b.titulo), hora = texto(b.hora, 10);
+      exigir(titulo && esFecha(b.fecha), 'Complete el nombre del evento y la fecha.');
+      const ya = await db.prepare('SELECT id FROM eventos WHERE titulo = ? AND fecha = ? AND hora = ?').bind(titulo, b.fecha, hora).first();
+      if (ya) return json({ id: ya.id });
+      const nuevo = uid();
+      await db.prepare('INSERT INTO eventos (id,tipo,titulo,fecha,hora,creado_por) VALUES (?,?,?,?,?,?)').bind(nuevo, texto(b.tipo, 20), titulo, b.fecha, hora, u.id).run();
+      return json({ id: nuevo });
+    }
+    const evento = await db.prepare('SELECT * FROM eventos WHERE id = ?').bind(id).first();
+    exigir(evento, 'Ese evento no existe.', 404);
+    if (m === 'GET') {
+      return json({ evento, marcas: (await db.prepare('SELECT colaborador_id, estado, motivo FROM asistencia_colaboradores WHERE evento_id = ?').bind(id).all()).results });
+    }
+    if (m === 'DELETE') {
+      await db.batch([db.prepare('DELETE FROM asistencia_colaboradores WHERE evento_id = ?').bind(id), db.prepare('DELETE FROM eventos WHERE id = ?').bind(id)]);
+      return json({ ok: true });
+    }
+    // Quien no se marcó queda ausente
+    if (sub === 'faltantes') {
+      await db.prepare(`INSERT OR IGNORE INTO asistencia_colaboradores (evento_id, colaborador_id, estado, motivo)
+        SELECT ?, id, 'ausente', '' FROM colaboradores WHERE activo = 1`).bind(id).run();
+      return json({ ok: true });
+    }
+    // Cada marca se guarda al tocarla; sin estado se borra
+    exigir(await db.prepare('SELECT 1 FROM colaboradores WHERE id = ?').bind(String(b.colaborador_id ?? '')).first(), 'Esa persona no está en el banco.');
+    if (!b.estado) {
+      await db.prepare('DELETE FROM asistencia_colaboradores WHERE evento_id = ? AND colaborador_id = ?').bind(id, b.colaborador_id).run();
+    } else {
+      exigir(['presente', 'tarde', 'ausente', 'justificado'].includes(b.estado), 'Estado no válido.');
+      await db.prepare('INSERT OR REPLACE INTO asistencia_colaboradores (evento_id, colaborador_id, estado, motivo) VALUES (?,?,?,?)')
+        .bind(id, b.colaborador_id, b.estado, ['ausente', 'justificado', 'tarde'].includes(b.estado) ? texto(b.motivo) : '').run();
+    }
+    return json({ ok: true });
   }
 
   // ---------- Casas de Comunión e integrantes ----------

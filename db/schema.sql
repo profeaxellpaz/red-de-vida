@@ -58,3 +58,6 @@ CREATE TABLE IF NOT EXISTS enterados (supervision_id TEXT NOT NULL, usuario_id T
 ALTER TABLE supervisiones ADD COLUMN aprobada INTEGER;
 ALTER TABLE supervisiones ADD COLUMN aprobada_por TEXT;
 ALTER TABLE personas ADD COLUMN formacion TEXT;
+CREATE TABLE IF NOT EXISTS colaboradores (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, telefono TEXT, ministerio TEXT, activo INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS eventos (id TEXT PRIMARY KEY, tipo TEXT NOT NULL, titulo TEXT NOT NULL, fecha TEXT NOT NULL, hora TEXT NOT NULL DEFAULT '', creado_por TEXT, UNIQUE (titulo, fecha, hora));
+CREATE TABLE IF NOT EXISTS asistencia_colaboradores (evento_id TEXT NOT NULL REFERENCES eventos(id), colaborador_id TEXT NOT NULL REFERENCES colaboradores(id), estado TEXT NOT NULL CHECK (estado IN ('presente','tarde','ausente','justificado')), motivo TEXT, PRIMARY KEY (evento_id, colaborador_id));

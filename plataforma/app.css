@@ -81,6 +81,10 @@ main { padding: 28px clamp(16px, 3vw, 44px) 40px; min-width: 0; }
 .estados button[data-e=presente][aria-pressed=true] { background: var(--verde); }
 .estados button[data-e=ausente][aria-pressed=true] { background: var(--rojo); }
 .estados button[data-e=justificado][aria-pressed=true] { background: var(--oro); }
+.estados button[data-e=tarde][aria-pressed=true] { background: var(--azul); color: #fff; }
+.estados button[data-pestana][aria-pressed=true] { background: var(--texto); color: var(--fondo); }
+.pestanas { margin-bottom: 16px; }
+.resumen { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 14px; }
 
 /* Los formularios ocupan toda la pantalla */
 .modal { position: fixed; inset: 0; z-index: 20; background: var(--fondo); overflow: auto; }
@@ -145,6 +149,10 @@ body:has(.modal:not([hidden])) { overflow: hidden; }
   .lateral nav a { flex-direction: column; gap: 0; padding: 6px 4px; font-size: .64rem; flex: 1; text-align: center; }
   main { padding-bottom: 100px; }
   .dos { grid-template-columns: 1fr; }
+  /* Con muchas secciones el menú de abajo usa dos filas */
+  .lateral nav:has(a:nth-child(8)) { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+  .marco:has(nav a:nth-child(8)) main { padding-bottom: 150px; }
+  body:has(nav a:nth-child(8)) .aviso { bottom: 140px; }
 }
 
 .tres { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0 12px; align-items: end; }

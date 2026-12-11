@@ -153,10 +153,10 @@
   // ---------- Vistas ----------
   const VISTAS = {
     inicio: ['🏠', 'Inicio'], casas: ['🏘️', 'Casas'], registro: ['📋', 'Registro'], reportes: ['📝', 'Reportes'],
-    personas: ['🌱', 'Nuevas'], supervision: ['🔎', 'Supervisión'], cronograma: ['🗓️', 'Cronograma'], usuarios: ['👥', 'Usuarios'], avisos: ['🔔', 'Notificaciones']
+    personas: ['🌱', 'Nuevas'], supervision: ['🔎', 'Supervisión'], cronograma: ['🗓️', 'Cronograma'], colaboradores: ['🙋', 'Colaboradores'], usuarios: ['👥', 'Usuarios'], avisos: ['🔔', 'Notificaciones']
   };
   // Qué secciones ve cada rol. Los permisos sobre los datos los decide el servidor.
-  const permitida = (v) => (v === 'usuarios' ? yo.rol === 'admin' : v === 'casas' ? yo.rol !== 'guia' : v === 'supervision' ? veTodo() || yo.rol === 'guia' : true);
+  const permitida = (v) => (v === 'usuarios' ? yo.rol === 'admin' : v === 'casas' ? yo.rol !== 'guia' : v === 'supervision' ? veTodo() || yo.rol === 'guia' : v === 'colaboradores' ? veTodo() : true);
   const vistaActual = () => { const v = location.hash.slice(1); return VISTAS[v] && permitida(v) ? v : 'inicio'; };
 
   async function arrancar() {
@@ -479,8 +479,160 @@
         : '<p class="suave">Todavía no hay personas asignadas a guías en este periodo.</p>'}</section>`;
   }
 
+  // ---------- Asistencia de colaboradores ----------
+  const ASISTENCIA = [['presente', 'Presente'], ['tarde', 'Tarde'], ['ausente', 'Ausente'], ['justificado', 'Justificado']];
+  let pestana = 'asistencia', eventoAbierto = '';
+  const porciento = (p) => { const total = p.presentes + p.tardes + p.ausentes + p.justificados; return total ? Math.round((p.presentes + p.tardes) * 100 / total) + ' %' : '—'; };
+  const chips = (x) => `<span class="chip verde">${x.presentes} presentes</span><span class="chip">${x.tardes} tarde</span><span class="chip rojo">${x.ausentes} ausentes</span><span class="chip oro">${x.justificados} justificados</span>`;
+
+  function imprimirAsistencia(evento, gente, marcas) {
+    const ESTADO = Object.fromEntries(ASISTENCIA);
+    $('#hoja').innerHTML = `<div class="vertical"><h1>ASISTENCIA DE COLABORADORES</h1>
+      <p><b>${esc(evento.titulo)}</b> · ${fecha(evento.fecha)} ${esc(evento.hora)}</p>
+      <table><tr><th>Colaborador</th><th>Área</th><th>Asistencia</th><th>Motivo</th></tr>
+      ${gente.map((p) => `<tr><td>${esc(p.nombre)}</td><td>${esc(p.ministerio)}</td><td>${ESTADO[marcas[p.id]?.estado] || 'Sin marcar'}</td><td>${esc(marcas[p.id]?.motivo)}</td></tr>`).join('')}
+      </table></div>`;
+    print();
+  }
+  function imprimirResumen(gente, periodoTexto) {
+    $('#hoja').innerHTML = `<div class="vertical"><h1>RESUMEN DE ASISTENCIA DE COLABORADORES</h1><p>${esc(periodoTexto)}</p>
+      <table><tr><th>Colaborador</th><th>Área</th><th>Presente</th><th>Tarde</th><th>Ausente</th><th>Justificado</th><th>Asistencia</th></tr>
+      ${gente.map((p) => `<tr><td>${esc(p.nombre)}</td><td>${esc(p.ministerio)}</td><td>${p.presentes}</td><td>${p.tardes}</td><td>${p.ausentes}</td><td>${p.justificados}</td><td>${porciento(p)}</td></tr>`).join('')}
+      </table></div>`;
+    print();
+  }
+
+  const pestanas = () => `<div class="estados pestanas">${[['asistencia', 'Asistencia por evento'], ['banco', 'Banco de colaboradores']]
+    .map(([k, t]) => `<button data-pestana="${k}" aria-pressed="${k === pestana}">${t}</button>`).join('')}</div>`;
+  const enlazarPestanas = (el) => alClic(el, 'pestana', (p) => { pestana = p; eventoAbierto = ''; return pintar(); });
+
+  async function vistaEvento() {
+    const [{ evento, marcas: filas }, todos] = await Promise.all([api('eventos/' + eventoAbierto), api('colaboradores')]);
+    const marcas = Object.fromEntries(filas.map((x) => [x.colaborador_id, x]));
+    // Quien ya no está activo solo aparece si tiene marca en este evento
+    const gente = todos.filter((p) => p.activo || marcas[p.id]);
+    const cuenta = () => { const n = { presentes: 0, tardes: 0, ausentes: 0, justificados: 0 };
+      for (const p of gente) { const e = marcas[p.id]?.estado; if (e) n[e + 's']++; }
+      return chips(n) + `<span class="chip">${gente.filter((p) => !marcas[p.id]).length} sin marcar</span>`; };
+    return [`${cabeza(esc(evento.titulo), '<button class="boton" data-volver="1">‹ Eventos</button><button class="boton" data-imprimir="1">Imprimir / PDF</button>')}
+      <p class="suave">${fecha(evento.fecha)} ${esc(evento.hora)} · ${esc(TIPOS[evento.tipo] || evento.tipo)}. Cada marca se guarda al tocarla.</p>
+      <p class="resumen" data-cuenta>${cuenta()}</p>
+      ${gente.length ? buscador('asistencia', 'Buscar por nombre o área') : vacio('Primero agregue personas en el Banco de colaboradores.')}
+      <div class="filas">${gente.map((p) => `<div class="fila" data-persona="${p.id}" data-buscar="${esc(p.nombre + ' | ' + p.ministerio)}">
+        <div><b>${esc(p.nombre)}</b><div class="suave">${esc(p.ministerio)}</div></div>
+        <div class="estados">${ASISTENCIA.map(([e, t]) => `<button type="button" data-e="${e}" aria-pressed="${marcas[p.id]?.estado === e}">${t}</button>`).join('')}</div>
+        <input data-motivo placeholder="Motivo (opcional)" aria-label="Motivo" value="${esc(marcas[p.id]?.motivo)}"
+          ${['tarde', 'ausente', 'justificado'].includes(marcas[p.id]?.estado) ? '' : 'hidden'}></div>`).join('')}</div>
+      <div class="acciones">${gente.length ? '<button class="boton" data-faltantes="1">Marcar ausentes a los que faltan</button>' : ''}
+        <button class="boton" data-borrar="1">Eliminar evento</button></div>`,
+    (el) => {
+      enlazarBuscador(el);
+      // Las marcas se envían una tras otra para que gane siempre la última
+      let cola = Promise.resolve();
+      $$('[data-persona]', el).forEach((f) => {
+        const id = f.dataset.persona, motivo = $('[data-motivo]', f);
+        const mostrar = () => {
+          const e = marcas[id]?.estado;
+          $$('button[data-e]', f).forEach((x) => x.setAttribute('aria-pressed', x.dataset.e === e));
+          motivo.hidden = !e || e === 'presente';
+          $('[data-cuenta]', el).innerHTML = cuenta();
+        };
+        const guardar = (estado) => {
+          const previa = marcas[id];
+          if (estado) marcas[id] = { estado, motivo: motivo.value }; else delete marcas[id];
+          mostrar();
+          cola = cola.then(() => api(`eventos/${evento.id}/marcar`, 'POST', { colaborador_id: id, estado, motivo: motivo.value }))
+            .catch((err) => { if (previa) marcas[id] = previa; else delete marcas[id]; mostrar(); aviso('No se guardó: ' + err.message); });
+        };
+        // Tocar otra vez la misma opción quita la marca
+        $$('button[data-e]', f).forEach((b) => (b.onclick = () => guardar(marcas[id]?.estado === b.dataset.e ? '' : b.dataset.e)));
+        motivo.onchange = () => guardar(marcas[id].estado);
+      });
+      alClic(el, 'volver', () => { eventoAbierto = ''; return pintar(); });
+      alClic(el, 'imprimir', () => imprimirAsistencia(evento, gente, marcas));
+      alClic(el, 'faltantes', async () => {
+        if (!confirm('¿Marcar como ausentes a todos los que no tienen marca?')) return;
+        await cola; await api(`eventos/${evento.id}/faltantes`, 'POST', {}); await pintar();
+      });
+      alClic(el, 'borrar', async () => {
+        if (!confirm('¿Eliminar este evento y toda su asistencia? No se puede deshacer.')) return;
+        await api('eventos/' + evento.id, 'DELETE'); eventoAbierto = ''; aviso('Evento eliminado'); await pintar();
+      });
+    }];
+  }
+
+  async function vistaEventos() {
+    const [eventos, cronograma] = await Promise.all([api('eventos'), api(`actividades?desde=${mas(iso(), -7)}&hasta=${mas(iso(), 7)}`)]);
+    // Las actividades generales de estos días se pueden tomar sin escribirlas de nuevo
+    const generales = cronograma.filter((a) => !a.casa_id);
+    const nuevo = () => {
+      const deHoy = generales.find((a) => a.fecha === iso());
+      const form = ventana('Pasar asistencia',
+        (generales.length ? lista('origen', 'Tomar del cronograma', [['', 'Escribir otro evento'], ...generales.map((a) => [a.id, `${a.titulo} · ${fecha(a.fecha)} ${a.hora}`])], deHoy?.id) : '')
+        + lista('tipo', 'Tipo', Object.entries(TIPOS), deHoy?.tipo || 'colaboradores')
+        + campo('titulo', 'Nombre del evento', deHoy?.titulo || '', 'required')
+        + `<div class="dos"><div>${campo('fecha', 'Fecha', deHoy?.fecha || iso(), 'type="date" required')}</div>
+           <div>${campo('hora', 'Hora', deHoy?.hora || '', 'type="time"')}</div></div>`,
+        async (d) => { eventoAbierto = (await api('eventos', 'POST', d)).id; });
+      const origen = $('[name=origen]', form);
+      if (origen) origen.onchange = () => {
+        const a = generales.find((x) => x.id === origen.value);
+        if (a) for (const k of ['tipo', 'titulo', 'fecha', 'hora']) $(`[name=${k}]`, form).value = a[k];
+      };
+    };
+    return [`${cabeza('Colaboradores', '<button class="boton lleno" data-nuevo="1">Pasar asistencia</button>')}${pestanas()}
+      <div class="filas">${eventos.map((e) => `<div class="fila"><div><b>${esc(e.titulo)}</b><div class="suave">${fecha(e.fecha)} ${esc(e.hora)}</div></div>
+        ${chips(e)}<button class="boton chico" data-abrir="${e.id}">Abrir</button></div>`).join('') || vacio('Todavía no se ha pasado asistencia.')}</div>`,
+    (el) => {
+      enlazarPestanas(el);
+      alClic(el, 'nuevo', nuevo);
+      alClic(el, 'abrir', (id) => { eventoAbierto = id; scrollTo(0, 0); return pintar(); });
+    }];
+  }
+
+  async function vistaBanco() {
+    const gente = await api('colaboradores?desde=' + inicioCuatri());
+    const periodoTexto = `${NOMBRES_CUATRI[Math.floor(new Date().getMonth() / 4)]} ${new Date().getFullYear()}`;
+    const editar = (p = {}) => ventana(p.id ? 'Editar colaborador' : 'Nuevo colaborador',
+      campo('nombre', 'Nombre completo', p.nombre, 'required') + campo('telefono', 'Teléfono', p.telefono, 'type="tel"')
+      + campo('ministerio', 'Área o ministerio en que sirve', p.ministerio, 'placeholder="Ej: Alabanza"')
+      + (p.id ? lista('activo', 'Estado', [['1', 'Activo'], ['0', 'Ya no colabora']], String(p.activo)) : ''),
+      async (d) => {
+        const r = await api(p.id ? 'colaboradores/' + p.id : 'colaboradores', 'POST', { ...d, activo: d.activo !== '0' });
+        if (!p.id && !r.agregados) throw new Error('Esa persona ya está en el banco.');
+      });
+    const varios = () => {
+      const form = ventana('Agregar varios colaboradores',
+        '<p class="suave">Una persona por renglón: nombre, teléfono, área. El teléfono y el área son opcionales.</p>'
+        + '<label for="c_texto">Lista</label><textarea id="c_texto" name="texto" rows="12" required placeholder="Ana Mora, 8888-0000, Alabanza&#10;Luis Rojas, , Ujieres"></textarea>',
+        async (d) => {
+          const lista = d.texto.split('\n').map((r) => { const [nombre, telefono, ...resto] = r.split(/[,;\t]/).map((x) => x.trim()); return { nombre, telefono, ministerio: resto.filter(Boolean).join(', ') }; }).filter((x) => x.nombre);
+          const r = await api('colaboradores', 'POST', { lista });
+          setTimeout(() => aviso(`Agregados: ${r.agregados}${r.repetidos ? `. Ya estaban: ${r.repetidos}` : ''}`), 100);
+        });
+      return form;
+    };
+    const activos = gente.filter((p) => p.activo);
+    return [`${cabeza('Colaboradores', '<button class="boton" data-imprimir="1">Imprimir resumen</button><button class="boton" data-varios="1">Agregar varios</button><button class="boton lleno" data-nuevo="1">Nuevo colaborador</button>')}${pestanas()}
+      <p class="suave" style="margin-bottom:12px">${activos.length} activos. La asistencia se cuenta de ${periodoTexto}.</p>
+      ${gente.length ? buscador('banco', 'Buscar por nombre, teléfono o área') : ''}
+      <div class="filas">${gente.map((p) => `<div class="fila" data-buscar="${esc([p.nombre, p.telefono, p.ministerio].join(' | '))}">
+        <div><b>${esc(p.nombre)}</b> ${p.activo ? '' : '<span class="chip">Ya no colabora</span>'}<div class="suave">${esc([p.ministerio, p.telefono].filter(Boolean).join(' · '))}</div></div>
+        <span class="chip verde">Asistencia ${porciento(p)}</span><span class="chip">${p.tardes} tarde</span><span class="chip rojo">${p.ausentes} ausencias</span>
+        ${p.activo ? contactar(p, '¿Cómo está?') : ''}<button class="boton chico" data-editar="${p.id}">Editar</button></div>`).join('') || vacio('El banco está vacío. Agregue a sus colaboradores.')}</div>`,
+    (el) => {
+      enlazarPestanas(el);
+      enlazarBuscador(el);
+      alClic(el, 'nuevo', () => editar());
+      alClic(el, 'varios', varios);
+      alClic(el, 'editar', (id) => editar(gente.find((p) => p.id === id)));
+      alClic(el, 'imprimir', () => imprimirResumen(activos, periodoTexto));
+    }];
+  }
+
   let casaSupervisada = '';
   const PINTORES = {
+    colaboradores: () => (eventoAbierto ? vistaEvento() : pestana === 'banco' ? vistaBanco() : vistaEventos()),
     async avisos() {
       const { notificaciones, sinLeer } = await api('notificaciones');
       contar(sinLeer);
