@@ -4,6 +4,8 @@ import { enviar, enviarRecuperacion, revisar, faltanDatos, BUZON } from '../_avi
 const ROLES = ['admin', 'pastor', 'encargado', 'gestor', 'guia'];
 const VEN_TODO = ['admin', 'pastor', 'gestor'];
 const SESION_DIAS = 7;
+// La sesión vence sin actividad: 10 minutos en pantalla, con 1 de margen para el aviso de actividad
+const INACTIVIDAD = 11 * 6e4;
 
 class Fallo extends Error { constructor(estado, mensaje) { super(mensaje); this.estado = estado; } }
 const exigir = (condicion, mensaje, estado = 400) => { if (!condicion) throw new Fallo(estado, mensaje); };
@@ -33,7 +35,7 @@ const publico = (u) => ({ id: u.id, nombre: u.nombre, correo: u.correo, rol: u.r
 async function abrirSesion(db, usuario) {
   const token = uid() + uid();
   await db.prepare('INSERT INTO sesiones VALUES (?,?,?)')
-    .bind(await sha(token), usuario.id, Date.now() + SESION_DIAS * 864e5).run();
+    .bind(await sha(token), usuario.id, Date.now() + INACTIVIDAD).run();
   return json({ usuario: publico(usuario) }, 200, { 'set-cookie': cookie(token, SESION_DIAS * 86400) });
 }
 
@@ -223,8 +225,13 @@ async function atender(request, env, avisar) {
 
   // ---------- Con sesión ----------
   const u = token && await db.prepare(`SELECT u.* FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
-    WHERE s.token_hash = ? AND s.expira > ? AND u.activo = 1`).bind(await sha(token), Date.now()).first();
+    WHERE s.token_hash = ?1 AND s.expira > ?2 AND s.expira <= ?3 AND u.activo = 1`).bind(await sha(token), Date.now(), Date.now() + INACTIVIDAD).first();
   exigir(u, 'Inicie sesión.', 401);
+  // La consulta automática de notificaciones no cuenta como actividad
+  if (!(recurso === 'notificaciones' && m === 'GET')) {
+    await db.prepare('UPDATE sesiones SET expira = ? WHERE token_hash = ?').bind(Date.now() + INACTIVIDAD, await sha(token)).run();
+  }
+  if (recurso === 'activo') return json({ ok: true });
   const todo = VEN_TODO.includes(u.rol);
 
   if (recurso === 'salir' && m === 'POST') {

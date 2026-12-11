@@ -101,10 +101,28 @@ body:has(.modal:not([hidden])) { overflow: hidden; }
 .campana b { position: absolute; top: -2px; right: -4px; min-width: 19px; padding: 0 5px; border-radius: 999px; background: var(--rojo);
   color: #fff; font-size: .68rem; line-height: 19px; text-align: center; }
 .campana.flotante { display: none; }
+/* En la PC los botones de la cuenta van en dos columnas parejas; si sobra uno, ocupa la fila */
+@media (min-width: 861px) {
+  .cuenta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .cuenta .mas-lista, .cuenta > span { grid-column: 1 / -1; }
+  .cuenta .mas-lista { display: none; }
+  .cuenta .boton { margin: 0; width: 100%; min-width: 0; padding-inline: 6px; font-size: .8rem; justify-content: center; text-align: center; }
+  .cuenta .boton:last-child:nth-of-type(odd) { grid-column: 1 / -1; }
+}
+@media (min-width: 861px) and (max-height: 900px) {
+  .lateral { padding-block: 12px; }
+  .marca { margin-bottom: 8px; }
+  .lateral nav { gap: 1px; }
+  .lateral nav a { padding-block: 6px; }
+  .cuenta { padding-top: 8px; }
+}
 .acceso form::after { content: 'Red de Vida · Versión 2.0'; display: block; margin-top: 18px; color: var(--suave); font-size: .78rem; }
 .version { margin-top: 32px; text-align: center; color: var(--suave); font-size: .78rem; }
 #mas, .velo, .mas-lista { display: none; }
 @media (min-width: 861px) {
+  /* En pantallas bajas el menú se aprieta y, si aun así no cabe, se desplaza: Salir siempre se alcanza */
+  .lateral { overflow-y: auto; }
+  .lateral > * { flex-shrink: 0; }
   .sin-menu .marco { grid-template-columns: 1fr; }
   .sin-menu .lateral { display: none; }
   .sin-menu main { padding-left: 78px; }

@@ -91,7 +91,32 @@
       catch (err) { $('.error', form).textContent = err.message; b.disabled = false; }
     };
   }
-  const entrarCon = async (ruta, datos) => { yo = (await api(ruta, 'POST', datos)).usuario; await arrancar(); };
+  const entrarCon = async (ruta, datos) => { yo = (await api(ruta, 'POST', datos)).usuario; marcarActividad(); await arrancar(); };
+
+  // ---------- Cierre por inactividad ----------
+  const LIMITE = 10 * 60000;
+  let actividad = 0, avisado = 0;
+  // La hora se comparte entre pestañas y sobrevive al cerrar la página
+  const ultima = () => Math.max(actividad, Number(preferencia('actividad')) || 0);
+  function marcarActividad() { actividad = avisado = Date.now(); preferencia('actividad', String(actividad)); }
+  const inactiva = () => !!ultima() && Date.now() - ultima() >= LIMITE;
+  async function cerrarPorInactividad() {
+    yo = null; $('#reacceso')?.remove(); pantallaAcceso();
+    $('#app .error').textContent = 'La sesión se cerró por 10 minutos sin actividad.';
+    // Sin api(): si el servidor ya la venció, no hay que pedir que ingrese de nuevo
+    try { await fetch('/api/salir', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-app': '1' } }); } catch { /* vence sola en el servidor */ }
+  }
+  const revisarInactividad = () => { if (yo && inactiva()) cerrarPorInactividad(); };
+  function usoDeLaPersona() {
+    if (!yo || $('#reacceso')) return;
+    // Primero se revisa: tocar la pantalla después de 10 minutos no revive la sesión
+    if (inactiva()) return cerrarPorInactividad();
+    actividad = Date.now(); preferencia('actividad', String(actividad));
+    if (actividad - avisado > 30000) { avisado = actividad; api('activo', 'POST', {}).catch(() => {}); }
+  }
+  for (const e of ['pointerdown', 'keydown', 'input', 'wheel', 'touchmove']) addEventListener(e, usoDeLaPersona, { capture: true, passive: true });
+  addEventListener('visibilitychange', revisarInactividad);
+  setInterval(revisarInactividad, 15000);
   function pantallaAcceso() {
     cerrar();
     formularioAcceso('Red de Vida', 'Ingrese con su cuenta',
@@ -125,7 +150,7 @@
       try {
         const x = (await api('entrar', 'POST', Object.fromEntries(new FormData(e.target)))).usuario;
         if (x.id !== anterior || x.debeCambiar) return location.reload();
-        yo = x; capa.remove(); aviso('Listo. Vuelva a presionar Guardar.');
+        yo = x; marcarActividad(); capa.remove(); aviso('Listo. Vuelva a presionar Guardar.');
       } catch (err) { $('.error', capa).textContent = err.message; }
     };
   }
@@ -147,7 +172,7 @@
         if (d.clave !== d.repetida) throw new Error('Las contraseñas no coinciden.');
         const x = (await api('restablecer', 'POST', { token, clave: d.clave })).usuario;
         history.replaceState(null, '', location.pathname);
-        yo = x; await arrancar();
+        yo = x; marcarActividad(); await arrancar();
       });
   }
 
@@ -1106,7 +1131,11 @@
   addEventListener('hashchange', () => { if (tokenDeEnlace()) return location.reload(); cerrar(); pintar(); });
   (async () => {
     if (tokenDeEnlace()) return pantallaRestablecer(tokenDeEnlace());
-    try { yo = (await api('yo')).usuario; return await arrancar(); } catch (e) { yo = null; }
+    try {
+      yo = (await api('yo')).usuario;
+      if (inactiva()) return await cerrarPorInactividad();
+      marcarActividad(); return await arrancar();
+    } catch (e) { yo = null; }
     try { (await api('estado')).sinUsuarios ? pantallaInicial() : pantallaAcceso(); }
     catch (e) { $('#app').innerHTML = `<div class="acceso">${vacio(e.message)}</div>`; }
   })();
