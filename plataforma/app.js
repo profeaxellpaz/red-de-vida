@@ -11,7 +11,7 @@
   const colones = (n) => '₡' + Number(n || 0).toLocaleString('es-CR');
   const ROLES = { admin: 'Administrador', pastor: 'Pastor', encargado: 'Encargado', gestor: 'Gestor / Secretario', guia: 'Guía / Líder' };
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
-  const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', guias: 'Reunión de Guías y Encargados', colaboradores: 'Reunión de Colaboradores', pesca: 'Pesca', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
+  const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', guias: 'Reunión de Guías y Encargados', colaboradores: 'Reunión de Colaboradores', pesca: 'Tirar las Redes', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
   const PIE = '<footer class="version">Red de Vida · Versión 2.0 · Iglesia Casa de Comunión</footer>';
   // Preferencias de este dispositivo: tema y menú lateral
