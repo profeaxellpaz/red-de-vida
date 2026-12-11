@@ -286,7 +286,7 @@
       ['leccion', 'Lección máxima de leche espiritual', 'text'], ['renovarte', 'Fecha del último Renovarte', 'date'],
       ['sirve', 'Área en que sirve en la iglesia', 'text']].map(([k, t, tipo]) =>
       `<label>${t}<input data-c="${k}" type="${tipo}" value="${esc(i[k])}"></label>`).join('')}</div>
-    <button type="button" class="boton chico" data-fuera>Quitar</button></div>`;
+    ${!i.id || veTodo() ? '<button type="button" class="boton chico" data-fuera>Quitar</button>' : ''}</div>`;
 
   // Hoja imprimible con el mismo orden de la boleta en papel
   // Imprime la vista que está en pantalla: un día en vertical, semana y mes en horizontal
@@ -684,13 +684,18 @@
       <div class="filas">${gente.map((p) => `<div class="fila" data-buscar="${esc([p.nombre, p.telefono, p.ministerio].join(' | '))}">
         <div><b>${esc(p.nombre)}</b> ${p.activo ? '' : '<span class="chip">Ya no colabora</span>'}<div class="suave">${esc([p.ministerio, p.telefono].filter(Boolean).join(' · '))}</div></div>
         <span class="chip verde">Asistencia ${porciento(p)}</span><span class="chip">${p.tardes} tarde</span><span class="chip rojo">${p.ausentes} ausencias</span>
-        ${p.activo ? contactar(p, '¿Cómo está?') : ''}<button class="boton chico" data-editar="${p.id}">Editar</button></div>`).join('') || vacio('El banco está vacío. Agregue a sus colaboradores.')}</div>`,
+        ${p.activo ? contactar(p, '¿Cómo está?') : ''}<button class="boton chico" data-editar="${p.id}">Editar</button><button class="boton chico" data-eliminar="${p.id}">Eliminar</button></div>`).join('') || vacio('El banco está vacío. Agregue a sus colaboradores.')}</div>`,
     (el) => {
       enlazarPestanas(el);
       enlazarBuscador(el);
       alClic(el, 'nuevo', () => editar());
       alClic(el, 'varios', varios);
       alClic(el, 'editar', (id) => editar(gente.find((p) => p.id === id)));
+      alClic(el, 'eliminar', async (id) => {
+        const p = gente.find((x) => x.id === id);
+        if (!confirm(`¿Eliminar a ${p.nombre}? Se borra también toda su asistencia y no se puede deshacer. Si solo dejó de colaborar, use Editar y marque "Ya no colabora".`)) return;
+        await api('colaboradores/' + id, 'DELETE'); aviso('Colaborador eliminado'); await pintar();
+      });
       alClic(el, 'imprimir', () => imprimirResumen(activos, periodoTexto));
     }];
   }
@@ -777,7 +782,7 @@
         const gente = await api(`casas/${casa.id}/integrantes`);
         const form = ventana('Integrantes de ' + casa.nombre,
           `<div class="filas" style="margin-top:14px">${gente.map((i) => `<div class="fila"><div>${esc(i.nombre)}<div class="suave">${esc(i.telefono)}</div></div>
-            <button type="button" class="boton chico" data-quitar="${i.id}">Quitar</button></div>`).join('') || vacio('Sin integrantes todavía.')}</div>`
+            ${veTodo() ? `<button type="button" class="boton chico" data-quitar="${i.id}">Quitar</button>` : ''}</div>`).join('') || vacio('Sin integrantes todavía.')}</div>`
           + campo('nombre', 'Agregar integrante', '', 'required placeholder="Nombre completo"') + campo('telefono', 'Teléfono', '', 'type="tel"'),
           (d) => api(`casas/${casa.id}/integrantes`, 'POST', d));
         alClic(form, 'quitar', async (id) => {

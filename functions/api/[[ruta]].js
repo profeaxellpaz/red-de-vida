@@ -356,6 +356,10 @@ async function atender(request, env, avisar) {
         GROUP BY c.id ORDER BY c.nombre COLLATE NOCASE`).bind(desde).all()).results);
     }
     const datos = (x) => [texto(x.nombre), texto(x.telefono, 30), texto(x.ministerio)];
+    if (m === 'DELETE' && id) {
+      await db.batch([db.prepare('DELETE FROM asistencia_colaboradores WHERE colaborador_id = ?').bind(id), db.prepare('DELETE FROM colaboradores WHERE id = ?').bind(id)]);
+      return json({ ok: true });
+    }
     if (id) {
       exigir(texto(b.nombre), 'Escriba el nombre.');
       await db.prepare('UPDATE colaboradores SET nombre=?, telefono=?, ministerio=?, activo=? WHERE id=?')
@@ -458,7 +462,7 @@ async function atender(request, env, avisar) {
   if (recurso === 'integrantes' && m === 'DELETE') {
     const i = await db.prepare('SELECT casa_id FROM integrantes WHERE id = ?').bind(id).first();
     exigir(i, 'No existe.', 404);
-    await exigirCasa(db, u, i.casa_id);
+    exigir(todo, 'Solo la Secretaría, el Pastor o el Administrador pueden quitar personas.', 403);
     await db.prepare('UPDATE integrantes SET activo = 0 WHERE id = ?').bind(id).run();
     return json({ ok: true });
   }
@@ -686,6 +690,14 @@ async function atender(request, env, avisar) {
       : guias[n]));
     exigir(datos.guias[mio >= 0 ? mio : 0].nombre, 'Escriba el nombre del guía.');
     const ids = new Set(miembros.map((x) => x.id));
+    // Quien no puede quitar personas no las saca de la lista al entregar la boleta
+    if (!todo && Array.isArray(d.integrantes) && anio * 3 + cuatri >= periodoActual()) {
+      const lista = d.integrantes.filter((i) => texto(i.nombre) || !ids.has(i.id));
+      const vienen = new Set(lista.map((i) => i.id));
+      const antes = previo ? JSON.parse(previo.datos).integrantes || [] : [];
+      d.integrantes = [...lista, ...miembros.filter((x) => !vienen.has(x.id))
+        .map((x) => ({ ...antes.find((i) => i.id === x.id), id: x.id, nombre: x.nombre, telefono: x.telefono }))];
+    }
     exigir(Array.isArray(d.integrantes) && d.integrantes.length <= 60, 'La lista de integrantes no es válida.');
     const cambios = [];
     datos.integrantes = d.integrantes.filter((i) => texto(i.nombre)).map((i) => {
