@@ -12,6 +12,7 @@ const prepararTabla = async (db) => {
   if (conTabla) return;
   await db.prepare('CREATE TABLE IF NOT EXISTS aceptaciones (usuario_id TEXT NOT NULL, version TEXT NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (usuario_id, version))').run();
   await db.prepare('CREATE TABLE IF NOT EXISTS actividades_ocultas (actividad_id TEXT PRIMARY KEY)').run();
+  await db.prepare('CREATE TABLE IF NOT EXISTS solicitudes (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, telefono TEXT NOT NULL, barrio TEXT, interes TEXT, mensaje TEXT, creado INTEGER NOT NULL, atendida INTEGER NOT NULL DEFAULT 0)').run();
   conTabla = true;
 };
 // La sesión vence sin actividad: 10 minutos en pantalla, con 1 de margen para el aviso de actividad
@@ -155,6 +156,32 @@ async function atender(request, env, avisar) {
   const token = (request.headers.get('cookie') || '').match(/(?:^|; )sesion=([^;]+)/)?.[1];
 
   // ---------- Sin sesión ----------
+  // Formulario "Únase a un grupo" de la página principal
+  if (recurso === 'unirse' && m === 'POST') {
+    // El campo "sitio" está oculto: si viene lleno es un programa y no se guarda nada
+    if (b.sitio) return json({ ok: true });
+    const nombre = texto(b.nombre, 80), telefono = texto(b.telefono, 20);
+    exigir(nombre.length >= 3 && !/https?:|www\.|[<>]/i.test(nombre), 'Escriba su nombre completo.');
+    exigir(/^[\d\s()+-]+$/.test(telefono) && telefono.replace(/\D/g, '').length >= 8, 'Escriba un número de teléfono válido.');
+    exigir(b.acepto === 'on', 'Debe autorizar el uso de sus datos para que podamos contactarle.');
+    // Topes contra el abuso: 3 por hora desde un mismo origen y 30 al día en total
+    const hora = new Date().toISOString().slice(0, 13), origen = `unirse:${request.headers.get('cf-connecting-ip') || 'local'}:`;
+    const propios = await db.prepare('SELECT COUNT(*) AS n FROM envios WHERE substr(clave, 1, ?) = ? AND fecha = ?').bind(origen.length, origen, hora).first();
+    const dia = await db.prepare('SELECT COUNT(*) AS n FROM solicitudes WHERE creado > ?').bind(Date.now() - 864e5).first();
+    exigir(propios.n < 3 && dia.n < 30, 'Recibimos muchas solicitudes. Intente más tarde.', 429);
+    // Quien envía dos veces el mismo teléfono no genera otra solicitud
+    if (!(await db.prepare('SELECT 1 FROM solicitudes WHERE telefono = ? AND atendida = 0').bind(telefono).first())) {
+      await db.batch([
+        db.prepare('INSERT INTO envios VALUES (?,?)').bind(origen + uid(), hora),
+        db.prepare('INSERT INTO solicitudes (id,nombre,telefono,barrio,interes,mensaje,creado) VALUES (?,?,?,?,?,?,?)')
+          .bind(uid(), nombre, telefono, texto(b.barrio, 120), texto(b.interes, 60), texto(b.mensaje, 500), Date.now())
+      ]);
+      const equipo = (await db.prepare("SELECT id FROM usuarios WHERE activo = 1 AND rol IN ('gestor', 'pastor', 'admin')").all()).results;
+      avisar({ usuarios: equipo.map((x) => x.id), direcciones: [env.CORREO_AVISOS || BUZON], vista: 'personas', asunto: 'Alguien quiere integrarse a un grupo',
+        lineas: [`${nombre} llenó el formulario de la página de la iglesia.`, 'Ingrese a Red de Vida, sección Nuevas, para ponerse en contacto.'] });
+    }
+    return json({ ok: true });
+  }
   // Agenda de la página principal: solo actividades generales y abiertas; nunca las de una casa ni las reuniones internas
   if (recurso === 'agenda' && m === 'GET') {
     const filas = (await db.prepare(`SELECT titulo, tipo, fecha, hora, lugar FROM actividades
@@ -562,6 +589,13 @@ async function atender(request, env, avisar) {
   }
 
   // ---------- Personas nuevas y seguimiento ----------
+  if (recurso === 'solicitudes') {
+    exigir(todo, 'Solo la Secretaría, el Pastor o el Administrador.', 403);
+    if (m === 'GET') return json((await db.prepare('SELECT * FROM solicitudes ORDER BY atendida, creado DESC LIMIT 100').all()).results);
+    if (m === 'DELETE') await db.prepare('DELETE FROM solicitudes WHERE id = ?').bind(id).run();
+    else await db.prepare('UPDATE solicitudes SET atendida = ? WHERE id = ?').bind(b.atendida ? 1 : 0, id).run();
+    return json({ ok: true });
+  }
   if (recurso === 'personas') {
     if (m === 'GET' && !id) return json(await personasDe(db, u));
     if (sub === 'notas') {

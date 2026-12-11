@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es-CR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Únase a un grupo — Iglesia Casa de Comunión</title>
+  <meta name="description" content="Escríbanos y le ayudamos a integrarse a un grupo de la Iglesia Casa de Comunión en Siquirres.">
+  <link rel="canonical" href="https://www.casasdecomunion.org/unirse">
+  <link rel="icon" href="/logo-icc.svg">
+  <link rel="stylesheet" href="/legal.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #07080f; color: #fff; font: 16px/1.55 'Plus Jakarta Sans', system-ui, sans-serif; }
+    main { max-width: 560px; margin: 0 auto; padding: 28px 18px 60px; }
+    img { height: 74px; display: block; margin: 0 auto 8px; }
+    h1 { text-align: center; line-height: 1.15; margin: 8px 0; }
+    p.nota { text-align: center; color: #a8adc2; margin-top: 0; }
+    form { background: #11131f; border: 1px solid rgba(255,255,255,.09); border-radius: 24px; padding: 22px; }
+    label { display: block; font-weight: 700; font-size: .9rem; margin: 14px 0 6px; }
+    input:not([type=checkbox]), select, textarea { width: 100%; padding: 13px 14px; border-radius: 14px; border: 1px solid rgba(255,255,255,.22); background: #07080f; color: #fff; font: inherit; }
+    .acepto { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin-top: 18px; }
+    .acepto input { width: 22px; height: 22px; flex: 0 0 22px; margin: 0; }
+    a { color: #ffc43d; }
+    button[type=submit] { width: 100%; margin-top: 20px; padding: 15px; border: 0; border-radius: 999px; background: linear-gradient(100deg, #ffc43d, #ff3d5a 55%, #4d7cff); color: #fff; font: 800 1rem inherit; font-family: inherit; cursor: pointer; }
+    button[disabled] { opacity: .6; }
+    .error { color: #ff8a9b; text-align: center; margin-bottom: 0; }
+    .trampa { position: absolute; left: -9999px; }
+    #gracias { text-align: center; background: #11131f; border-radius: 24px; padding: 28px; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/logo-icc.svg" alt="Casa de Comunión">
+    <h1>Únase a un grupo</h1>
+    <p class="nota">Déjenos sus datos y una persona de la iglesia se pondrá en contacto con usted.</p>
+    <form>
+      <label for="nombre">Nombre completo</label>
+      <input id="nombre" name="nombre" required minlength="3" maxlength="80" autocomplete="name">
+      <label for="telefono">Teléfono o WhatsApp</label>
+      <input id="telefono" name="telefono" type="tel" required maxlength="20" autocomplete="tel">
+      <label for="barrio">¿En qué barrio vive?</label>
+      <input id="barrio" name="barrio" maxlength="120">
+      <label for="interes">¿Qué le interesa?</label>
+      <select id="interes" name="interes">
+        <option>Casas de Comunión</option><option>Red de Mujeres</option><option>Red de Jóvenes</option>
+        <option>Dunámis (hombres)</option><option>Todavía no lo sé</option>
+      </select>
+      <label for="mensaje">Mensaje (opcional)</label>
+      <textarea id="mensaje" name="mensaje" rows="3" maxlength="500"></textarea>
+      <div class="trampa" aria-hidden="true"><input name="sitio" tabindex="-1" autocomplete="off"></div>
+      <label class="acepto"><input type="checkbox" name="acepto" required><span>Autorizo a la Iglesia Casa de Comunión a usar estos datos para contactarme, según la <a href="/privacidad" target="_blank" rel="noopener">Política de Privacidad</a>. Soy mayor de edad o cuento con permiso de mi encargado.</span></label>
+      <button type="submit">Enviar</button>
+      <p class="error" role="alert"></p>
+    </form>
+    <div id="gracias" hidden><h2>¡Gracias!</h2><p>Recibimos sus datos. Pronto nos pondremos en contacto.</p><p><a href="/">Volver a la página principal</a></p></div>
+  </main>
+  <script>
+    const form = document.querySelector('form'), boton = form.querySelector('[type=submit]'), error = form.querySelector('.error');
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      boton.disabled = true; error.textContent = '';
+      try {
+        const r = await fetch('/api/unirse', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app': '1' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'No se pudo enviar. Intente de nuevo.');
+        form.hidden = true; document.querySelector('#gracias').hidden = false;
+      } catch (err) {
+        error.textContent = err instanceof TypeError ? 'No hay conexión. Intente de nuevo.' : err.message;
+        boton.disabled = false;
+      }
+    };
+  </script>
+  <script src="/legal.js"></script>
+</body>
+</html>

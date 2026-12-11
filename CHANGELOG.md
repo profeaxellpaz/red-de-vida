@@ -6,6 +6,7 @@
 - Banner de cookies con Aceptar y Rechazar.
 - Barra del celular sin palabras encimadas.
 - Próximas actividades del cronograma en la página principal.
+- Formulario «Únase a un grupo»: las solicitudes llegan a la Secretaría, en Nuevas.
 
 ## 2.0 — 10 de diciembre de 2026
 

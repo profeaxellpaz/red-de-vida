@@ -958,7 +958,16 @@
     },
 
     async personas() {
-      const [gente, equipo, casas] = await Promise.all([api('personas'), api('equipo'), api('casas')]);
+      const [gente, equipo, casas, solicitudes] = await Promise.all([api('personas'), api('equipo'), api('casas'), veTodo() ? api('solicitudes') : []]);
+      const llegada = (s) => new Date(s.creado).toLocaleDateString('es-CR', { day: 'numeric', month: 'short' });
+      const porContactar = solicitudes.filter((s) => !s.atendida).length;
+      const bandeja = !solicitudes.length ? '' : `<h2 style="margin-bottom:12px">Solicitudes desde la página (${porContactar} por contactar)</h2>
+        <div class="filas" style="margin-bottom:28px">${solicitudes.map((s) => `<div class="fila"><div><b>${esc(s.nombre)}</b> ${s.atendida ? '<span class="chip verde">Contactada</span>' : '<span class="chip oro">Por contactar</span>'}
+          <div class="suave">${esc([s.telefono, s.barrio, s.interes, llegada(s)].filter(Boolean).join(' · '))}</div>${s.mensaje ? `<div class="suave">${esc(s.mensaje)}</div>` : ''}</div>
+          ${contactar(s, 'Recibimos su solicitud para integrarse a un grupo. ¿Cuándo podemos conversar?')}
+          ${s.atendida ? '' : `<button class="boton chico lleno" data-atender="${s.id}">Ya la contacté</button>`}
+          <button class="boton chico" data-registrar="${s.id}">Registrar como persona nueva</button>
+          <button class="boton chico" data-descartar="${s.id}">Eliminar</button></div>`).join('')}</div>`;
       // El otro guía de la casa donde sirve cada guía
       const pareja = (id) => { const c = casas.find((x) => x.guia_id && x.guia2_id && [x.guia_id, x.guia2_id].includes(id));
         if (!c) return null;
@@ -977,7 +986,11 @@
           : !p.id && mia ? lista('guia2_id', 'Compartir con el otro guía de la casa', [[mia.id, mia.nombre], ['', 'Solo conmigo']], mia.id) : '')
         + lista('estado', 'Estado', [['seguimiento', 'En seguimiento'], ['integrada', 'Integrada'], ['retirada', 'No continúa']], p.estado)
         + campo('formacion', 'Inició la Escuela de Formación (dejar vacío si aún no)', p.formacion || '', `type="date" max="${iso()}"`),
-          (d) => api(p.id ? 'personas/' + p.id : 'personas', 'POST', d));
+          async (d) => {
+            await api(p.id ? 'personas/' + p.id : 'personas', 'POST', d);
+            // Registrada desde una solicitud de la página: queda como contactada
+            if (p.solicitud) await api('solicitudes/' + p.solicitud, 'POST', { atendida: true });
+          });
         // Al elegir un guía se propone el otro guía de su casa
         const primero = $('[name=guia_id]', form);
         if (primero) primero.onchange = () => { $('[name=guia2_id]', form).value = pareja(primero.value)?.id || ''; };
@@ -1001,7 +1014,7 @@
         : p.estado === 'retirada' ? '<span class="chip">No continúa</span>'
         : p.fecha_limite < iso() ? '<span class="chip rojo">Vencido</span>' : '<span class="chip oro">En seguimiento</span>';
       return [`${cabeza('Personas nuevas', '<button class="boton lleno" data-nueva="1">Registrar persona</button>')}
-        ${gente.length ? buscador('personas', 'Buscar por nombre, teléfono, guía o número') : ''}
+        ${bandeja}${gente.length ? buscador('personas', 'Buscar por nombre, teléfono, guía o número') : ''}
         <div class="filas">${gente.map((p) => `<div class="fila" data-buscar="${esc([consecutivo(p), p.nombre, p.telefono, p.direccion, p.actividad, p.guia, p.guia2].join(' | '))}"><div><span class="suave">${consecutivo(p)}</span> <b>${esc(p.nombre)}</b> ${chip(p)}${p.formacion ? ' <span class="chip verde">Escuela de Formación</span>' : ''}
           <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · límite ${fecha(p.fecha_limite)} · ${p.notas} ${p.notas === 1 ? 'reporte' : 'reportes'}</div></div>
           ${p.estado === 'retirada' ? '' : contactar(p)}
@@ -1013,6 +1026,13 @@
         alClic(el, 'editar', (id) => editar(gente.find((p) => p.id === id)));
         alClic(el, 'imprimir', async (id) => imprimirPersona(gente.find((p) => p.id === id), await api(`personas/${id}/notas`)));
         alClic(el, 'notas', (id) => notas(gente.find((p) => p.id === id)));
+        alClic(el, 'atender', async (id) => { await api('solicitudes/' + id, 'POST', { atendida: true }); await pintar(); });
+        alClic(el, 'registrar', (id) => { const s = solicitudes.find((x) => x.id === id);
+          editar({ nombre: s.nombre, telefono: s.telefono, direccion: s.barrio, actividad: 'Formulario de la página', solicitud: s.id }); });
+        alClic(el, 'descartar', async (id) => {
+          if (!confirm('¿Eliminar esta solicitud? No se puede deshacer.')) return;
+          await api('solicitudes/' + id, 'DELETE'); await pintar();
+        });
         enlazarBuscador(el);
       }];
     },
