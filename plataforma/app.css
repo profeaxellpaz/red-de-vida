@@ -101,6 +101,7 @@ body:has(.modal:not([hidden])) { overflow: hidden; }
 .campana b { position: absolute; top: -2px; right: -4px; min-width: 19px; padding: 0 5px; border-radius: 999px; background: var(--rojo);
   color: #fff; font-size: .68rem; line-height: 19px; text-align: center; }
 .campana.flotante { display: none; }
+#mas, .velo, .mas-lista { display: none; }
 @media (min-width: 861px) {
   .sin-menu .marco { grid-template-columns: 1fr; }
   .sin-menu .lateral { display: none; }
@@ -138,21 +139,48 @@ body:has(.modal:not([hidden])) { overflow: hidden; }
   .barra h2 { margin-left: 0; width: 100%; }
   #ocultarMenu { display: none; }
   .marco { display: block; }
-  .lateral { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    border-right: 0; border-bottom: 1px solid var(--linea); padding: 12px 16px; }
-  .marca { margin: 0; }
-  .cuenta { margin: 0; border: 0; padding: 0; }
-  .cuenta span { display: none; }
-  .cuenta .boton { margin: 0 0 0 4px; }
-  .lateral nav { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; flex-direction: row; justify-content: space-around;
-    background: var(--capa); border-top: 1px solid var(--linea); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
-  .lateral nav a { flex-direction: column; gap: 0; padding: 6px 4px; font-size: .64rem; flex: 1; text-align: center; }
-  main { padding-bottom: 100px; }
+  /* Arriba solo la marca y la campana, siempre a mano */
+  .lateral { position: sticky; top: 0; z-index: 10; height: auto; flex-direction: row; align-items: center; border-right: 0;
+    border-bottom: 1px solid var(--linea); padding: 8px 16px; }
+  .marca { margin: 0; flex: 1; }
+  .marca img { height: 34px; }
+  /* Abajo, al alcance del pulgar: cuatro secciones y Más */
+  .lateral nav { position: fixed; z-index: 12; left: 0; right: 0; bottom: 0; flex-direction: row; gap: 2px;
+    background: var(--capa); border-top: 1px solid var(--linea); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
+  .lateral nav a, #mas { display: flex; flex: 1; min-width: 0; min-height: 56px; flex-direction: column; justify-content: center; align-items: center;
+    gap: 2px; padding: 4px 2px; border-radius: 14px; font-size: .72rem; line-height: 1.2; text-align: center; }
+  .lateral nav a span, #mas span { font-size: 1.35rem; line-height: 1.2; }
+  .lateral nav a.extra { display: none; }
+  #mas { border: 0; background: none; color: var(--suave); font-family: inherit; font-weight: 500; cursor: pointer; }
+  #mas.activo, .lateral.abierto #mas { color: var(--texto); background: linear-gradient(100deg, rgba(255,61,90,.28), rgba(77,124,255,.28)); font-weight: 700; }
+  /* Panel "Más": sube desde abajo */
+  .cuenta { display: none; }
+  .lateral.abierto .velo { display: block; position: fixed; inset: 0; z-index: 11; background: rgba(0,0,0,.5); }
+  .lateral.abierto .cuenta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; position: fixed; z-index: 12; left: 0; right: 0;
+    bottom: calc(69px + env(safe-area-inset-bottom)); max-height: 70dvh; overflow: auto; margin: 0; padding: 18px 16px;
+    background: var(--capa); border: 0; border-top: 1px solid var(--linea); border-radius: 24px 24px 0 0; }
+  .mas-lista { display: grid; grid-column: 1 / -1; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mas-lista a { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 10px 14px; border: 1px solid var(--linea);
+    border-radius: 16px; background: var(--tenue); color: var(--texto); text-decoration: none; font-weight: 700; font-size: .92rem; }
+  .mas-lista a.activo { background: linear-gradient(100deg, rgba(255,61,90,.28), rgba(77,124,255,.28)); }
+  .cuenta > span { grid-column: 1 / -1; margin-top: 4px; }
+  .cuenta .boton { margin: 0; min-height: 48px; }
+  main { padding-top: 20px; padding-bottom: 100px; }
   .dos { grid-template-columns: 1fr; }
-  /* Con muchas secciones el menú de abajo usa dos filas */
-  .lateral nav:has(a:nth-child(8)) { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
-  .marco:has(nav a:nth-child(8)) main { padding-bottom: 150px; }
-  body:has(nav a:nth-child(8)) .aviso { bottom: 140px; }
+  /* Botones de cada pantalla: grandes y a lo ancho, el principal primero */
+  .cabeza { gap: 12px; margin-bottom: 18px; }
+  .cabeza .herramientas { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); width: 100%; }
+  .cabeza .herramientas:empty { display: none; }
+  .cabeza .herramientas .boton { min-height: 48px; padding: 10px 12px; }
+  .cabeza .herramientas .boton.lleno { grid-column: 1 / -1; order: -1; }
+  /* En el periodo del registro las flechas quedan a los lados */
+  .cabeza .herramientas:has([data-mover]) { grid-template-columns: 56px 1fr 56px; align-items: center; text-align: center; }
+  .boton.chico { min-height: 42px; padding: 8px 16px; font-size: .86rem; }
+  .acciones .boton { flex: 1; min-height: 48px; }
+  .estados button { min-height: 46px; font-size: .88rem; }
+  .fila .estados, .estados.pestanas { display: grid; width: 100%; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
+  .fila .estados:has(button:nth-child(4)), .estados.pestanas { grid-template-columns: 1fr 1fr; }
+  .estados.pestanas button { line-height: 1.2; padding: 8px; }
 }
 
 .tres { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0 12px; align-items: end; }

@@ -157,15 +157,23 @@
   };
   // Qué secciones ve cada rol. Los permisos sobre los datos los decide el servidor.
   const permitida = (v) => (v === 'usuarios' ? yo.rol === 'admin' : v === 'casas' ? yo.rol !== 'guia' : v === 'supervision' ? veTodo() || yo.rol === 'guia' : v === 'colaboradores' ? veTodo() : true);
+  // En el celular la barra de abajo muestra las cuatro de cada rol; las demás quedan en "Más"
+  const PRINCIPALES = { guia: ['inicio', 'reportes', 'personas', 'cronograma'], encargado: ['inicio', 'casas', 'reportes', 'personas'],
+    gestor: ['inicio', 'colaboradores', 'casas', 'cronograma'], pastor: ['inicio', 'supervision', 'casas', 'personas'], admin: ['inicio', 'casas', 'colaboradores', 'usuarios'] };
+  const enlace = ([k, [i, t]], clase = '') => `<a href="#${k}" class="${clase}"><span aria-hidden="true">${i}</span>${t}</a>`;
+  const abrirMas = (si) => { $('.lateral').classList.toggle('abierto', si); $('#mas')?.setAttribute('aria-expanded', si); };
   const vistaActual = () => { const v = location.hash.slice(1); return VISTAS[v] && permitida(v) ? v : 'inicio'; };
 
   async function arrancar() {
     if (yo.debeCambiar) return pantallaCambio();
+    const secciones = Object.entries(VISTAS).filter(([k]) => k !== 'avisos' && permitida(k));
+    const abajo = ([k]) => (PRINCIPALES[yo.rol] || PRINCIPALES.guia).includes(k);
     $('#app').innerHTML = `<div class="marco"><aside class="lateral">
       <div class="marca"><img src="/logo-icc.svg" alt="">Red de Vida<a class="campana" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a></div>
-      <nav aria-label="Secciones">${Object.entries(VISTAS).filter(([k]) => k !== 'avisos' && permitida(k))
-        .map(([k, [i, t]]) => `<a href="#${k}"><span aria-hidden="true">${i}</span>${t}</a>`).join('')}</nav>
-      <div class="cuenta"><span>${esc(yo.nombre)}<br><span class="suave">${ROLES[yo.rol]}</span><br></span>
+      <nav aria-label="Secciones">${secciones.map((x) => enlace(x, abajo(x) ? '' : 'extra')).join('')}
+        <button type="button" id="mas" aria-expanded="false" aria-controls="cuenta"><span aria-hidden="true">☰</span>Más</button></nav>
+      <div class="velo"></div>
+      <div class="cuenta" id="cuenta"><div class="mas-lista">${secciones.filter((x) => !abajo(x)).map((x) => enlace(x)).join('')}</div><span>${esc(yo.nombre)}<br><span class="suave">${ROLES[yo.rol]}</span><br></span>
         <button class="boton chico" id="tema"></button><button class="boton chico" id="ocultarMenu">⟨ Ocultar menú</button>
         ${instalada() ? '' : '<button class="boton chico" id="instalar">Instalar app</button>'}<button class="boton chico" id="miClave">Contraseña</button><button class="boton chico" id="salir">Salir</button></div>
       </aside><button class="boton mostrar-menu" id="mostrarMenu" aria-label="Mostrar menú" title="Mostrar menú">☰</button><a class="boton campana flotante" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a><main id="vista"></main></div>`;
@@ -173,6 +181,10 @@
     $('#tema').onclick = () => { const t = document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro'; preferencia('tema', t); aplicarTema(t); };
     $('#ocultarMenu').onclick = () => menuVisible(false);
     $('#mostrarMenu').onclick = () => menuVisible(true);
+    $('#mas').onclick = () => abrirMas(!$('.lateral').classList.contains('abierto'));
+    $('.velo').onclick = () => abrirMas(false);
+    // Al elegir cualquier opción del panel "Más" se cierra
+    $('#cuenta').addEventListener('click', (e) => { if (e.target.closest('a, button')) abrirMas(false); });
     $('#salir').onclick = intentar(async () => { await api('salir', 'POST', {}); yo = null; pantallaAcceso(); });
     if ($('#instalar')) $('#instalar').onclick = intentar(async () => {
       if (instalador) { instalador.prompt(); instalador = null; return; }
@@ -199,7 +211,9 @@
     if (!yo || !$('#vista')) return;
     const v = vistaActual(), mio = ++turno;
     if (v !== 'avisos') revisarAvisos();
-    $$('.lateral nav a, .campana').forEach((a) => a.classList.toggle('activo', a.hash === '#' + v));
+    $$('.lateral nav a, .mas-lista a, .campana').forEach((a) => a.classList.toggle('activo', a.hash === '#' + v));
+    abrirMas(false);
+    $('#mas')?.classList.toggle('activo', !!$('.lateral nav a.extra.activo'));
     try {
       const [html, enlazar] = await PINTORES[v]();
       if (mio !== turno || !$('#vista')) return;
