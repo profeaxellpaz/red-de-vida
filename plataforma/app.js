@@ -13,6 +13,7 @@
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', guias: 'Reunión de Guías y Encargados', colaboradores: 'Reunión de Colaboradores', pesca: 'Pesca', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
+  const PIE = '<footer class="version">Red de Vida · Versión 2.0 · Iglesia Casa de Comunión</footer>';
   // Preferencias de este dispositivo: tema y menú lateral
   const preferencia = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
   function aplicarTema(tema) {
@@ -176,7 +177,7 @@
       <div class="cuenta" id="cuenta"><div class="mas-lista">${secciones.filter((x) => !abajo(x)).map((x) => enlace(x)).join('')}</div><span>${esc(yo.nombre)}<br><span class="suave">${ROLES[yo.rol]}</span><br></span>
         <button class="boton chico" id="tema"></button><button class="boton chico" id="ocultarMenu">⟨ Ocultar menú</button>
         ${instalada() ? '' : '<button class="boton chico" id="instalar">Instalar app</button>'}<button class="boton chico" id="miClave">Contraseña</button><button class="boton chico" id="salir">Salir</button></div>
-      </aside><button class="boton mostrar-menu" id="mostrarMenu" aria-label="Mostrar menú" title="Mostrar menú">☰</button><a class="boton campana flotante" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a><main id="vista"></main></div>`;
+      </aside><button class="boton mostrar-menu" id="mostrarMenu" aria-label="Mostrar menú" title="Mostrar menú">☰</button><a class="boton campana flotante" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a><main><div id="vista"></div>${PIE}</main></div>`;
     aplicarTema(document.documentElement.dataset.tema);
     $('#tema').onclick = () => { const t = document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro'; preferencia('tema', t); aplicarTema(t); };
     $('#ocultarMenu').onclick = () => menuVisible(false);
