@@ -466,11 +466,21 @@ async function atender(request, env, avisar) {
       const visibles = new Set((await casasDe(db, u)).map((c) => c.id));
       const casa = url.searchParams.get('casa'), fecha = url.searchParams.get('fecha');
       if (casa && fecha) {
-        await exigirCasa(db, u, casa);
+        const c = await exigirCasa(db, u, casa);
         const r = await db.prepare('SELECT * FROM reportes WHERE casa_id = ? AND fecha = ?').bind(casa, fecha).first();
         const asistencias = r ? (await db.prepare('SELECT * FROM asistencias WHERE reporte_id = ?').bind(r.id).all()).results : [];
         const autor = r && await db.prepare('SELECT nombre FROM usuarios WHERE id = ?').bind(r.creado_por).first();
-        return json({ reporte: r && { ...r, autor: autor?.nombre }, asistencias });
+        // Personas nuevas de los guías de la casa en los 7 días que terminan en la reunión (sin las anotaciones)
+        let nuevas = [], seguimientos = [];
+        if (r) {
+          const deLaCasa = '(p.guia_id IN (?1, ?2) OR p.guia2_id IN (?1, ?2))';
+          const semana = (campo) => `${campo} > date(?3, '-7 days') AND ${campo} <= ?3`;
+          const q = (sql) => db.prepare(sql).bind(c.guia_id || '-', c.guia2_id || '-', fecha).all();
+          nuevas = (await q(`SELECT p.nombre FROM personas p WHERE ${deLaCasa} AND ${semana('p.fecha_ingreso')} ORDER BY p.numero`)).results.map((x) => x.nombre);
+          seguimientos = (await q(`SELECT p.nombre, s.tipo, s.resultado FROM seguimientos s JOIN personas p ON p.id = s.persona_id
+            WHERE ${deLaCasa} AND ${semana('s.fecha')} ORDER BY s.fecha, p.nombre`)).results;
+        }
+        return json({ reporte: r && { ...r, autor: autor?.nombre }, asistencias, nuevas, seguimientos });
       }
       const filas = (await db.prepare(`SELECT r.*, c.nombre AS casa,
           SUM(a.estado = 'presente') AS presentes, SUM(a.estado = 'ausente') AS ausentes,

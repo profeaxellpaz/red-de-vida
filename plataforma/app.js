@@ -406,6 +406,31 @@
     print();
   }
 
+  // Mensaje del reporte para WhatsApp: se elige el chat o grupo al abrirse
+  function mensajeReporte(casa, r, gente, marcas, nuevas, seguimientos) {
+    const hora = (h) => { const [a, m] = String(h || '').split(':').map(Number); return h && !Number.isNaN(m) ? `${a % 12 || 12}:${String(m).padStart(2, '0')} ${a < 12 ? 'a. m.' : 'p. m.'}` : h || ''; };
+    const marcados = gente.filter((i) => marcas[i.id]);
+    const presentes = marcados.filter((i) => marcas[i.id].estado === 'presente');
+    const ausentes = marcados.filter((i) => marcas[i.id].estado !== 'presente');
+    const motivo = ({ estado, motivo: m }) => (estado === 'justificado' ? ` (justificado${m ? ': ' + m : ''})` : m ? ` (${m})` : '');
+    const RESULTADO = { continua: 'continúa en seguimiento', sin_contacto: 'no se logró contactar', integrada: 'se integra a la casa', retirada: 'no continúa' };
+    const lista = (filas) => (filas.length ? filas.join('\n') : 'Ninguno');
+    return [
+      `🏠 *${casa.nombre}*`,
+      `📅 ${fecha(r.fecha)}`,
+      `👥 *Guías:* ${casa.guia || 'Sin asignar'}`,
+      `🕖 *Hora:* ${hora(casa.hora) || 'Sin indicar'}`,
+      `📍 *Lugar:* ${casa.direccion || 'Sin indicar'}`,
+      '', `✅ *Asistencia (${presentes.length})*`, lista(presentes.map((i) => '• ' + i.nombre)),
+      '', `❌ *Ausentes (${ausentes.length})*`, lista(ausentes.map((i) => '• ' + i.nombre + motivo(marcas[i.id]))),
+      '', `💰 *Corbán:* ${colones(r.ofrenda)}`,
+      '', '📝 *Notas*', ...[r.tema && 'Tema: ' + r.tema, r.observaciones || (r.tema ? '' : 'Sin notas')].filter(Boolean),
+      '', `🙋 *Visitas:* ${r.visitas}`,
+      ...(nuevas.length ? [`🌱 *Personas nuevas:* ${nuevas.join(', ')}`] : []),
+      ...(seguimientos.length ? ['🤝 *Seguimientos*', ...seguimientos.map((s) => `• ${s.nombre}: ${s.tipo === 'llamada' ? 'llamada' : 'visita'}, ${RESULTADO[s.resultado] || ''}`)] : [])
+    ].join('\n');
+  }
+
   function imprimirReporte(casa, r, gente, marcas) {
     const celda = (t, v) => `<td><b>${t}:</b> ${esc(v)}</td>`;
     const ESTADO = { presente: 'Presente', ausente: 'Ausente', justificado: 'Justificado' };
@@ -826,7 +851,7 @@
       const [casas, historial] = await Promise.all([api('casas'), api('reportes')]);
       if (!casas.length) return [cabeza('Reporte semanal') + vacio('Necesita una Casa de Comunión asignada para hacer reportes.')];
       if (!casas.some((c) => c.id === casaElegida)) casaElegida = casas[0].id;
-      const [gente, { reporte, asistencias }] = await Promise.all([
+      const [gente, { reporte, asistencias, nuevas, seguimientos }] = await Promise.all([
         api(`casas/${casaElegida}/integrantes`), api(`reportes?casa=${casaElegida}&fecha=${fechaElegida}`)]);
       const marcas = Object.fromEntries(asistencias.map((a) => [a.integrante_id, a]));
       const r = reporte || {};
@@ -849,7 +874,7 @@
           <div class="dos"><div>${campo('ofrenda', 'Ofrenda (Corbán) en colones', r.ofrenda ?? '', 'type="number" min="0" step="1" inputmode="numeric"')}</div>
           <div>${campo('visitas', 'Cantidad de visitas', r.visitas ?? '', 'type="number" min="0" step="1" inputmode="numeric"')}</div></div>
           ${campo('tema', 'Tema compartido', r.tema)}${area('observaciones', 'Observaciones', r.observaciones)}
-          <div class="acciones">${reporte ? '<button type="button" class="boton" data-imprimir="1">Imprimir / PDF</button>' : ''}${puede ? `<button class="boton lleno">${reporte ? 'Actualizar reporte' : 'Enviar reporte'}</button>` : ''}</div>
+          <div class="acciones">${reporte ? '<button type="button" class="boton whatsapp" data-compartir="1">Compartir por WhatsApp</button><button type="button" class="boton" data-imprimir="1">Imprimir / PDF</button>' : ''}${puede ? `<button class="boton lleno">${reporte ? 'Actualizar reporte' : 'Enviar reporte'}</button>` : ''}</div>
           </div>
         </form>
         <h2 style="margin:28px 0 12px">Reportes anteriores</h2>
@@ -866,6 +891,7 @@
           $('[data-motivo]', f).hidden = b.dataset.e === 'presente';
         })));
         if (!puede) $$('[data-cuerpo] input, [data-cuerpo] textarea, [data-e]', form).forEach((x) => (x.disabled = true));
+        alClic(el, 'compartir', () => { open('https://wa.me/?text=' + encodeURIComponent(mensajeReporte(casas.find((c) => c.id === casaElegida), reporte, gente, marcas, nuevas, seguimientos)), '_blank', 'noopener'); });
         alClic(el, 'imprimir', () => imprimirReporte(casas.find((c) => c.id === casaElegida), reporte, gente, marcas));
         alClic(el, 'abrir', (v) => { [casaElegida, fechaElegida] = v.split('|'); scrollTo(0, 0); return pintar(); });
         form.onsubmit = intentar(async (e) => {
