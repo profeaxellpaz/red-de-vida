@@ -48,7 +48,12 @@ export async function enviar(env, mensajes) {
   const notas = [], correos = [];
   for (const m of mensajes) {
     // Notificaciones de la plataforma. Los avisos con copia al equipo también los ven admin, pastores y secretaría.
-    const ids = new Set([...(m.usuarios || []).filter(Boolean), ...(m.direcciones?.length ? equipo : [])]);
+    // aEquipo: además por correo a cada pastor y secretario (menos a quien hizo la acción)
+    if (m.aEquipo) {
+      const jefes = [...activos.values()].filter((u) => ['pastor', 'gestor'].includes(u.rol)).map((u) => u.id);
+      m.usuarios = [...new Set([...(m.usuarios || []), ...jefes])].filter((id) => id !== m.autor);
+    }
+    const ids = new Set([...(m.usuarios || []).filter(Boolean), ...(m.direcciones?.length && !m.soloDirectos ? equipo : [])]);
     for (const id of ids) notas.push({ id: crypto.randomUUID(), usuario_id: id, asunto: m.asunto, texto: m.lineas.join('\n'), vista: m.vista || 'inicio', creado: Date.now() });
     const destinos = new Map((m.direcciones || []).map((d) => [d.toLowerCase(), 'equipo']));
     for (const id of (m.usuarios || []).filter(Boolean)) {

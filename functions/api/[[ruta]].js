@@ -301,6 +301,19 @@ async function atender(request, env, avisar) {
     else await db.prepare('UPDATE notificaciones SET leida = 1 WHERE usuario_id = ?').bind(u.id).run();
     return json({ ok: true });
   }
+  // Problemas de la aplicación: llegan al Administrador y al correo de la iglesia
+  if (recurso === 'problema' && m === 'POST') {
+    const detalle = texto(b.detalle, 1000);
+    exigir(detalle && detalle.length >= 10, 'Cuente qué pasó (al menos 10 letras).');
+    const hoy = hoyCR();
+    const { n } = await db.prepare('SELECT COUNT(*) AS n FROM envios WHERE fecha = ? AND clave LIKE ?').bind(hoy, `problema:${u.id}:%`).first();
+    exigir(n < 5, 'Ya envió 5 reportes hoy. Intente mañana.', 429);
+    await db.prepare('INSERT INTO envios (clave, fecha) VALUES (?, ?)').bind(`problema:${u.id}:${uid()}`, hoy).run();
+    const admins = (await db.prepare("SELECT id FROM usuarios WHERE activo = 1 AND rol = 'admin'").all()).results;
+    avisar({ usuarios: admins.map((x) => x.id), soloDirectos: true, direcciones: [env.CORREO_AVISOS || BUZON], vista: 'inicio', asunto: `Problema en la app: ${u.nombre}`,
+      lineas: [detalle, `Lo reporta ${u.nombre} (${u.correo}), rol ${u.rol}.`, `Pantalla: ${texto(b.pantalla, 40) || 'sin dato'}. Equipo: ${texto(request.headers.get('user-agent'), 160) || 'sin dato'}.`] });
+    return json({ ok: true });
+  }
   if (recurso === 'clave' && m === 'POST') {
     exigir((await derivar(String(b.actual ?? ''), u.sal)) === u.clave_hash, 'La contraseña actual no es correcta.');
     exigir(b.nueva !== b.actual, 'La nueva contraseña debe ser distinta.');
@@ -582,7 +595,7 @@ async function atender(request, env, avisar) {
       lineas: [...alertas, 'Conviene llamarles o visitarles.'] });
     if (!previo) {
       const presentes = lista.filter((a) => a.estado === 'presente').length;
-      avisar({ usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], vista: 'reportes', asunto: `Reporte recibido: ${casa.nombre}`,
+      avisar({ aEquipo: true, autor: u.id, usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], vista: 'reportes', asunto: `Reporte recibido: ${casa.nombre}`,
         lineas: [`${u.nombre} envió el reporte del ${b.fecha}.`, `Presentes: ${presentes} de ${lista.length}. Visitas: ${visitas}.`] });
     }
     return json({ ok: true });
@@ -630,7 +643,7 @@ async function atender(request, env, avisar) {
       await db.batch(cambios);
       const encargados = (await db.prepare(`SELECT DISTINCT encargado_id AS id FROM casas WHERE guia_id IN (?1, ?2) OR guia2_id IN (?1, ?2)`).bind(p.guia_id, p.guia2_id).all()).results;
       const resultado = { continua: 'Continúa en seguimiento', integrada: 'Se integra', retirada: 'No continúa', sin_contacto: 'No se logró contactar' }[b.resultado];
-      avisar({ usuarios: [p.guia_id, p.guia2_id, ...encargados.map((x) => x.id)].filter((x) => x !== u.id), direcciones: [env.CORREO_AVISOS || BUZON], vista: 'personas',
+      avisar({ aEquipo: true, autor: u.id, usuarios: [p.guia_id, p.guia2_id, ...encargados.map((x) => x.id)].filter((x) => x !== u.id), direcciones: [env.CORREO_AVISOS || BUZON], vista: 'personas',
         asunto: `Reporte de seguimiento: ${p.nombre}`,
         lineas: [`${u.nombre} reportó una ${b.tipo} del ${b.fecha}.`, ...(intento ? ['Todavía hay que volver a intentarlo.'] : []), `Resultado: ${resultado}.`, nota, ...(sumada ? [`Se agregó a la lista de ${sumada}.`] : [])] });
       return json({ ok: true });
@@ -789,7 +802,7 @@ async function atender(request, env, avisar) {
       await altaAMitad(db, env, u, casa, datos.integrantes.filter((i) => !ids.has(i.id)), avisar);
     }
     const periodo = `${['enero a abril', 'mayo a agosto', 'septiembre a diciembre'][cuatri]} ${anio}`;
-    avisar({ usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], vista: 'registro', asunto: `Registro de casa: ${casa.nombre}`,
+    avisar({ aEquipo: true, autor: u.id, usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], vista: 'registro', asunto: `Registro de casa: ${casa.nombre}`,
       lineas: [`${u.nombre} ${previo ? 'actualizó' : 'entregó'} el registro de ${casa.nombre} (${periodo}).`,
         `Integrantes: ${datos.integrantes.length}.`] });
     const sinDatos = faltanDatos(casa, datos).filter((x) => x !== u.id);

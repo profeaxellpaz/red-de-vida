@@ -207,6 +207,37 @@ body:has(.modal:not([hidden])) { overflow: hidden; }
 .miembro { padding: 14px 16px; background: var(--campo); }
 .miembro input { margin-top: 6px; }
 .miembro .boton { margin-top: 12px; }
+/* Listas largas y fichas */
+[data-corta]:not(.abierta):not(.buscando) > .plegada { display: none !important; }
+.ver-todas { display: block; margin: 10px auto 0; }
+.buscando + .ver-todas { display: none; }
+details.ficha { display: block; padding: 0; }
+details.ficha[hidden] { display: none; }
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+.ficha > summary, .informe-casa > summary, .miembro > summary { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.ficha > summary { padding: 12px 18px; }
+.ficha > summary > div, .informe-casa > summary > div { flex: 1; min-width: 160px; }
+.ficha > summary::after, .informe-casa > summary::after, .miembro > summary::after { content: '▾'; color: var(--suave, currentColor); opacity: .6; }
+details[open] > summary::after { content: '▴'; }
+.detalle { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 18px 14px; border-top: 1px solid var(--linea); }
+.detalle > .suave { flex-basis: 100%; }
+.informe-casa[open] > summary { margin-bottom: 8px; }
+.miembro > summary b { flex: 1; }
+.miembro[open] > summary { margin-bottom: 12px; }
+@media (min-width: 1100px) {
+  .filas.columnas2 { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+  .filas.columnas2 > .vacio { grid-column: 1 / -1; }
+}
+.estadisticas { margin-top: 28px; }
+.estadisticas > summary { display: block; width: max-content; margin: 0 auto 16px; }
+@media (max-width: 700px) {
+  .resumen-inicio { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .resumen-inicio .tarjeta { padding: 12px 10px; }
+  .resumen-inicio .cifra { font-size: 1.9rem; }
+  .resumen-inicio .suave { font-size: .72rem; }
+  .cifras { grid-template-columns: 1fr 1fr; gap: 8px; }
+}
 button.fila { color: inherit; font: inherit; cursor: pointer; text-align: left; }
 button.fila.elegida { border-color: var(--oro); }
 #hoja { display: none; }

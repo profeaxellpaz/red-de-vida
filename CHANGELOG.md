@@ -1,5 +1,14 @@
 # Red de Vida — Historial de versiones
 
+## 2.3 — 12 de diciembre de 2026
+
+- Listas más cortas: se ven las primeras y «Ver todas» muestra el resto. Lo urgente queda siempre a la vista.
+- Colaboradores, Personas nuevas, integrantes del registro y supervisiones se abren al tocarlos.
+- En computadora, algunas listas se muestran en dos columnas.
+- Las notificaciones ocupan una línea cada una y se abren al tocarlas.
+- Cada reporte (semanal, de seguimiento y de casa) avisa por correo a pastores, secretarios y al encargado.
+- Botón «Reportar problema».
+
 ## 2.0, cambios del 11 de diciembre de 2026
 
 - Política de Privacidad y Términos y Condiciones; cada usuario los acepta al ingresar.

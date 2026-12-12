@@ -13,7 +13,7 @@
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', guias: 'Reunión de Guías y Encargados', colaboradores: 'Reunión de Colaboradores', pesca: 'Tirar las Redes', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
-  const PIE = '<footer class="version">Red de Vida · Versión 2.0 · Iglesia Casa de Comunión</footer>';
+  const PIE = '<footer class="version">Red de Vida · Versión 2.3 · Iglesia Casa de Comunión</footer>';
   // Preferencias de este dispositivo: tema y menú lateral
   // Las preferencias de pantalla solo se guardan si la persona aceptó las cookies (ver /legal.js)
   const OPCIONALES = ['tema', 'menu', 'calendario'];
@@ -57,6 +57,7 @@
       <div class="acciones"><button type="button" class="boton" data-cerrar>Cerrar</button>
       ${alGuardar ? '<button class="boton lleno">Guardar</button>' : ''}</div></form></div>`;
     m.hidden = false;
+    plegar(m);
     $('[data-cerrar]', m).onclick = cerrar;
     const form = $('form', m);
     form.onsubmit = intentar(async (e) => {
@@ -78,6 +79,28 @@
   const area = (nombre, etiqueta, valor = '') =>
     `<label for="c_${nombre}">${etiqueta}</label><textarea id="c_${nombre}" name="${nombre}" rows="3">${esc(valor)}</textarea>`;
   const vacio = (m) => `<div class="vacio">${esc(m)}</div>`;
+  // Listas largas: se ven las primeras y "Ver todas" muestra el resto. Lo marcado data-vital nunca se oculta
+  const abiertas = new Set();
+  function plegar(raiz) {
+    for (const caja of $$('[data-corta]', raiz)) {
+      const limite = Number(caja.dataset.corta), items = [...caja.children].filter((x) => !x.classList.contains('vacio'));
+      const sobran = items.filter((x, i) => i >= limite && !x.hasAttribute('data-vital'));
+      // Ocultar uno solo no ahorra espacio
+      if (sobran.length < 2) continue;
+      sobran.forEach((x) => x.classList.add('plegada'));
+      const clave = vistaActual() + ':' + caja.dataset.lista, b = document.createElement('button');
+      const rotular = () => { const abierta = caja.classList.contains('abierta');
+        b.textContent = abierta ? 'Ver menos' : `Ver todas (${items.length})`; b.setAttribute('aria-expanded', abierta); };
+      b.type = 'button'; b.className = 'boton chico ver-todas';
+      b.onclick = () => { abiertas[caja.classList.toggle('abierta') ? 'add' : 'delete'](clave); rotular(); };
+      caja.classList.toggle('abierta', abiertas.has(clave));
+      rotular();
+      (caja.closest('table') || caja).after(b);
+    }
+  }
+  // Fila resumida: lo principal a la vista y el resto al tocarla
+  const ficha = (atributos, titulo, resumen, detalle) =>
+    `<details class="fila ficha" ${atributos}><summary><div>${titulo}</div>${resumen}</summary><div class="detalle">${detalle}</div></details>`;
   const cabeza = (titulo, extra = '') => `<div class="cabeza"><h1>${titulo}</h1><div class="herramientas">${extra}</div></div>`;
 
   // ---------- Acceso ----------
@@ -222,7 +245,7 @@
       <div class="velo"></div>
       <div class="cuenta" id="cuenta"><div class="mas-lista">${secciones.filter((x) => !abajo(x)).map((x) => enlace(x)).join('')}</div><span>${esc(yo.nombre)}<br><span class="suave">${ROLES[yo.rol]}</span><br></span>
         <button class="boton chico" id="tema"></button><button class="boton chico" id="ocultarMenu">⟨ Ocultar menú</button>
-        ${instalada() ? '' : '<button class="boton chico" id="instalar">Instalar app</button>'}<button class="boton chico" id="miClave">Contraseña</button><button class="boton chico" id="salir">Salir</button></div>
+        ${instalada() ? '' : '<button class="boton chico" id="instalar">Instalar app</button>'}<button class="boton chico" id="miClave">Contraseña</button><button class="boton chico" id="problema">Reportar problema</button><button class="boton chico" id="salir">Salir</button></div>
       </aside><button class="boton mostrar-menu" id="mostrarMenu" aria-label="Mostrar menú" title="Mostrar menú">☰</button><a class="boton campana flotante" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a><main><div id="vista"></div>${PIE}${LEGALES}</main></div>`;
     aplicarTema(document.documentElement.dataset.tema);
     $('#tema').onclick = () => { const t = document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro'; preferencia('tema', t); aplicarTema(t); };
@@ -239,6 +262,13 @@
         <p style="margin-top:12px"><b>Android:</b> abra esta página en Chrome, toque los tres puntos y elija "Instalar aplicación" o "Agregar a la pantalla principal".</p>
         <p class="suave" style="margin-top:12px">Queda con su ícono, como las demás aplicaciones. Necesita internet para funcionar.</p>`);
     });
+    $('#problema').onclick = () => {
+      const pantalla = vistaActual();
+      ventana('Reportar un problema de la app',
+        '<p class="suave">Cuente qué estaba haciendo y qué pasó. Le llega al Administrador. No escriba contraseñas.</p>'
+        + area('detalle', '¿Qué pasó?'),
+        (d) => api('problema', 'POST', { ...d, pantalla }));
+    };
     $('#miClave').onclick = () => ventana('Cambiar contraseña',
       campo('actual', 'Contraseña actual', '', 'type="password" required autocomplete="current-password"')
       + campo('nueva', 'Contraseña nueva', '', 'type="password" required minlength="8" autocomplete="new-password"'),
@@ -266,6 +296,7 @@
       if (mio !== turno || !$('#vista')) return;
       $('#vista').innerHTML = html;
       enlazar?.($('#vista'));
+      plegar($('#vista'));
     } catch (e) { if ($('#vista')) $('#vista').innerHTML = vacio(e.message); }
   }
 
@@ -293,6 +324,7 @@
           hallado.textContent = 'Integrante: ' + quienes.join(', ');
         }
       }
+      $$('[data-corta]', el).forEach((c) => c.classList.toggle('buscando', palabras.length > 0));
       $('[data-nada]', el).hidden = visibles > 0;
     };
     caja.oninput = filtrar;
@@ -302,12 +334,16 @@
   const alClic = (c, attr, f) => $$(`[data-${attr}]`, c).forEach((b) => (b.onclick = intentar(() => f(b.getAttribute('data-' + attr)))));
   let casaElegida = '', fechaElegida = iso(), calDia = null, periodo = null;
   const NOMBRES_CUATRI = ['Enero – Abril', 'Mayo – Agosto', 'Septiembre – Diciembre'];
-  const filaIntegrante = (i = {}) => `<div class="tarjeta miembro" data-miembro="${esc(i.id)}"><div class="tres">
-    ${[['nombre', 'Nombre completo', 'text'], ['telefono', 'Teléfono', 'tel'], ['visita', 'Fecha de última visita', 'date'],
-      ['leccion', 'Lección máxima de leche espiritual', 'text'], ['renovarte', 'Fecha del último Renovarte', 'date'],
-      ['sirve', 'Área en que sirve en la iglesia', 'text']].map(([k, t, tipo]) =>
-      `<label>${t}<input data-c="${k}" type="${tipo}" value="${esc(i[k])}"></label>`).join('')}</div>
-    ${!i.id || veTodo() ? '<button type="button" class="boton chico" data-fuera>Quitar</button>' : ''}</div>`;
+  const DATOS_INTEGRANTE = [['nombre', 'Nombre completo', 'text'], ['telefono', 'Teléfono', 'tel'], ['visita', 'Fecha de última visita', 'date'],
+    ['leccion', 'Lección máxima de leche espiritual', 'text'], ['renovarte', 'Fecha del último Renovarte', 'date'],
+    ['sirve', 'Área en que sirve en la iglesia', 'text']];
+  const filaIntegrante = (i = {}) => {
+    const faltan = DATOS_INTEGRANTE.filter(([k]) => !i[k]).length;
+    return `<details class="tarjeta miembro" data-miembro="${esc(i.id)}" ${i.nombre ? '' : 'open'}>
+      <summary><b>${esc(i.nombre || 'Nuevo integrante')}</b>${!i.nombre ? '' : faltan ? `<span class="chip oro">${faltan === 1 ? 'Falta 1 dato' : `Faltan ${faltan} datos`}</span>` : '<span class="chip verde">Completo</span>'}</summary>
+      <div class="tres">${DATOS_INTEGRANTE.map(([k, t, tipo]) => `<label>${t}<input data-c="${k}" type="${tipo}" value="${esc(i[k])}"></label>`).join('')}</div>
+      ${!i.id || veTodo() ? '<button type="button" class="boton chico" data-fuera>Quitar</button>' : ''}</details>`;
+  };
 
   // Hoja imprimible con el mismo orden de la boleta en papel
   // Imprime la vista que está en pantalla: un día en vertical, semana y mes en horizontal
@@ -560,8 +596,8 @@
         ${caja('Asistencia por semana (presentes)', columnas(semanas))}
         ${caja('Registro de casas, cuatrimestre actual', barras(estados))}
       </div>
-      <section class="tarjeta tabla"><h3>Seguimiento por guía</h3>${guias.size ? `<table><tr><th>Guía</th><th>Personas</th><th>Con seguimiento</th><th>Sin seguimiento</th><th>Integradas</th></tr>
-        ${[...guias.values()].sort((a, b) => b.sin - a.sin || b.total - a.total).map((g) => `<tr><td>${esc(g.nombre)}</td><td>${g.total}</td><td>${g.con}</td><td>${g.sin}</td><td>${g.integradas}</td></tr>`).join('')}</table>`
+      <section class="tarjeta tabla"><h3>Seguimiento por guía</h3>${guias.size ? `<table><thead><tr><th>Guía</th><th>Personas</th><th>Con seguimiento</th><th>Sin seguimiento</th><th>Integradas</th></tr></thead><tbody data-corta="6" data-lista="guias">
+        ${[...guias.values()].sort((a, b) => b.sin - a.sin || b.total - a.total).map((g) => `<tr><td>${esc(g.nombre)}</td><td>${g.total}</td><td>${g.con}</td><td>${g.sin}</td><td>${g.integradas}</td></tr>`).join('')}</tbody></table>`
         : '<p class="suave">Todavía no hay personas asignadas a guías en este periodo.</p>'}</section>`;
   }
 
@@ -667,7 +703,7 @@
       };
     };
     return [`${cabeza('Colaboradores', '<button class="boton lleno" data-nuevo="1">Pasar asistencia</button>')}${pestanas()}
-      <div class="filas">${eventos.map((e) => `<div class="fila"><div><b>${esc(e.titulo)}</b><div class="suave">${fecha(e.fecha)} ${esc(e.hora)}</div></div>
+      <div class="filas" data-corta="6" data-lista="eventos">${eventos.map((e) => `<div class="fila"><div><b>${esc(e.titulo)}</b><div class="suave">${fecha(e.fecha)} ${esc(e.hora)}</div></div>
         ${chips(e)}<button class="boton chico" data-abrir="${e.id}">Abrir</button></div>`).join('') || vacio('Todavía no se ha pasado asistencia.')}</div>`,
     (el) => {
       enlazarPestanas(el);
@@ -702,10 +738,12 @@
     return [`${cabeza('Colaboradores', '<button class="boton" data-imprimir="1">Imprimir resumen</button><button class="boton" data-varios="1">Agregar varios</button><button class="boton lleno" data-nuevo="1">Nuevo colaborador</button>')}${pestanas()}
       <p class="suave" style="margin-bottom:12px">${activos.length} activos. La asistencia se cuenta de ${periodoTexto}.</p>
       ${gente.length ? buscador('banco', 'Buscar por nombre, teléfono o área') : ''}
-      <div class="filas">${gente.map((p) => `<div class="fila" data-buscar="${esc([p.nombre, p.telefono, p.ministerio].join(' | '))}">
-        <div><b>${esc(p.nombre)}</b> ${p.activo ? '' : '<span class="chip">Ya no colabora</span>'}<div class="suave">${esc([p.ministerio, p.telefono].filter(Boolean).join(' · '))}</div></div>
-        <span class="chip verde">Asistencia ${porciento(p)}</span><span class="chip">${p.tardes} tarde</span><span class="chip rojo">${p.ausentes} ausencias</span>
-        ${p.activo ? contactar(p, '¿Cómo está?') : ''}<button class="boton chico" data-editar="${p.id}">Editar</button><button class="boton chico" data-eliminar="${p.id}">Eliminar</button></div>`).join('') || vacio('El banco está vacío. Agregue a sus colaboradores.')}</div>`,
+      <div class="filas columnas2" data-corta="12" data-lista="banco">${[...gente].sort((a, b) => !!b.activo - !!a.activo).map((p) => ficha(
+        `data-buscar="${esc([p.nombre, p.telefono, p.ministerio].join(' | '))}"`,
+        `<b>${esc(p.nombre)}</b><div class="suave">${esc(p.ministerio || 'Sin área')}</div>`,
+        p.activo ? `<span class="chip verde">Asistencia ${porciento(p)}</span>` : '<span class="chip">Ya no colabora</span>',
+        `${p.telefono ? `<span class="suave">${esc(p.telefono)}</span>` : ''}<span class="chip">${p.tardes} tarde</span><span class="chip rojo">${p.ausentes} ausencias</span>
+        ${p.activo ? contactar(p, '¿Cómo está?') : ''}<button class="boton chico" data-editar="${p.id}">Editar</button><button class="boton chico" data-eliminar="${p.id}">Eliminar</button>`)).join('') || vacio('El banco está vacío. Agregue a sus colaboradores.')}</div>`,
     (el) => {
       enlazarPestanas(el);
       enlazarBuscador(el);
@@ -729,12 +767,23 @@
       contar(sinLeer);
       const cuando = (t) => new Date(t).toLocaleString('es-CR', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
       const html = cabeza('Notificaciones', sinLeer ? '<button class="boton" data-leidas="1">Marcar todas como leídas</button>' : '')
-        + (notificaciones.length ? `<div class="filas">${notificaciones.map((n) => `<button class="fila ${n.leida ? '' : 'elegida'}" data-nota="${esc(n.id)}">
-            <div><strong>${esc(n.asunto)}</strong><br><span class="suave">${esc(n.texto).replace(/\n/g, '<br>')}</span></div>
-            <span class="suave">${n.leida ? '' : '<span class="chip oro">Nueva</span> '}${cuando(n.creado)}</span></button>`).join('')}</div>`
+        + (notificaciones.length ? `<div class="filas" data-corta="6" data-lista="avisos">${notificaciones.map((n) => ficha(
+            `data-aviso="${esc(n.id)}"`,
+            `<strong>${esc(n.asunto)}</strong><div class="suave">${cuando(n.creado)}</div>`,
+            n.leida ? '' : '<span class="chip oro">Nueva</span>',
+            `<div class="suave">${esc(n.texto).replace(/\n/g, '<br>')}</div>${VISTAS[n.vista] ? `<button class="boton chico" data-nota="${esc(n.id)}">Ir a verlo</button>` : ''}`)).join('')}</div>`
           : vacio('Todavía no tiene notificaciones.'));
       return [html, (c) => {
         alClic(c, 'leidas', async () => { await api('notificaciones', 'POST', {}); await pintar(); });
+        // Al abrir una notificación queda como leída
+        $$('[data-aviso]', c).forEach((d) => (d.ontoggle = intentar(async () => {
+          const n = notificaciones.find((x) => x.id === d.dataset.aviso);
+          if (!d.open || n.leida) return;
+          n.leida = 1;
+          $('summary .chip', d)?.remove();
+          await api('notificaciones/' + n.id, 'POST', {});
+          contar((await api('notificaciones')).sinLeer);
+        })));
         alClic(c, 'nota', async (id) => {
           await api('notificaciones/' + id, 'POST', {});
           const destino = notificaciones.find((n) => n.id === id).vista;
@@ -760,19 +809,19 @@
           <button class="boton" data-rango="todo" aria-pressed="${rangoStats === 'todo'}">Todo</button>
           <button class="boton" data-imprimir="1">Imprimir / PDF</button>
           ${yo.rol === 'gestor' ? '' : '<button class="boton" data-respaldo="1">Descargar respaldo</button>'}` : '')}
-        ${panel}
-        <div class="rejilla" style="margin-top:14px">${cifra(activas.length, 'Casas de Comunión')}${cifra(recientes.length, 'Reportes en los últimos 7 días')}
+        <div class="rejilla resumen-inicio">${cifra(activas.length, 'Casas de Comunión')}${cifra(recientes.length, 'Reportes en los últimos 7 días')}
           ${cifra(personas.filter((p) => p.estado === 'seguimiento').length, 'Personas en seguimiento')}</div>
         <h2 style="margin:28px 0 12px">Reportes pendientes</h2>
-        <div class="filas">${pendientes.map((c) => `<div class="fila"><div><b>${esc(c.nombre)}</b><div class="suave">${esc(c.guia || 'Sin guía')}</div></div>
+        <div class="filas" data-corta="4" data-lista="pendientes">${pendientes.map((c) => `<div class="fila"><div><b>${esc(c.nombre)}</b><div class="suave">${esc(c.guia || 'Sin guía')}</div></div>
           ${c.reporta ? `<button class="boton chico lleno" data-reportar="${c.id}">Hacer reporte</button>` : '<span class="chip oro">Pendiente</span>'}</div>`).join('') || vacio('No hay reportes pendientes.')}</div>
         <h2 style="margin:28px 0 12px">No están llegando</h2>
-        <div class="filas">${ausentes.map((i) => `<div class="fila"><div><b>${esc(i.nombre)}</b>
+        <div class="filas" data-corta="4" data-lista="ausentes">${ausentes.map((i) => `<div class="fila"><div><b>${esc(i.nombre)}</b>
           <div class="suave">${esc(i.casa)} · ${i.faltas} reuniones seguidas, desde ${fecha(i.desde)}${i.justificadas ? ` · ${i.justificadas} ${i.justificadas === 1 ? 'justificada' : 'justificadas'}` : ''}</div></div>
           ${contactar(i, 'Le hemos extrañado en la casa de comunión. ¿Cómo está?')}</div>`).join('') || vacio('Nadie ha faltado 3 reuniones seguidas.')}</div>
         <h2 style="margin:28px 0 12px">Seguimientos vencidos</h2>
-        <div class="filas">${vencidas.map((p) => `<a class="fila" href="#personas" style="color:inherit;text-decoration:none"><div><b>${esc(p.nombre)}</b>
-          <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · ${sinVisita(p) ? 'sin primera visita en 48 horas' : 'venció ' + fecha(p.fecha_limite)}</div></div><span class="chip rojo">Vencido</span></a>`).join('') || vacio('Ningún seguimiento vencido.')}</div>`,
+        <div class="filas" data-corta="4" data-lista="vencidas">${vencidas.map((p) => `<a class="fila" href="#personas" style="color:inherit;text-decoration:none"><div><b>${esc(p.nombre)}</b>
+          <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · ${sinVisita(p) ? 'sin primera visita en 48 horas' : 'venció ' + fecha(p.fecha_limite)}</div></div><span class="chip rojo">Vencido</span></a>`).join('') || vacio('Ningún seguimiento vencido.')}</div>
+        ${panel ? `<details class="estadisticas" ${matchMedia('(min-width: 861px)').matches ? 'open' : ''}><summary class="boton">Estadísticas y gráficos</summary>${panel}</details>` : ''}`,
       (c) => {
         alClic(c, 'reportar', (id) => { casaElegida = id; fechaElegida = iso(); location.hash = 'reportes'; });
         alClic(c, 'rango', (r) => { rangoStats = r; return pintar(); });
@@ -802,7 +851,7 @@
       const integrantes = async (casa) => {
         const gente = await api(`casas/${casa.id}/integrantes`);
         const form = ventana('Integrantes de ' + casa.nombre,
-          `<div class="filas" style="margin-top:14px">${gente.map((i) => `<div class="fila"><div>${esc(i.nombre)}<div class="suave">${esc(i.telefono)}</div></div>
+          `<div class="filas" style="margin-top:14px" data-corta="6" data-lista="integrantes">${gente.map((i) => `<div class="fila"><div>${esc(i.nombre)}<div class="suave">${esc(i.telefono)}</div></div>
             ${veTodo() ? `<button type="button" class="boton chico" data-quitar="${i.id}">Quitar</button>` : ''}</div>`).join('') || vacio('Sin integrantes todavía.')}</div>`
           + campo('nombre', 'Agregar integrante', '', 'required placeholder="Nombre completo"') + campo('telefono', 'Teléfono', '', 'type="tel"'),
           (d) => api(`casas/${casa.id}/integrantes`, 'POST', d));
@@ -813,7 +862,7 @@
       };
       return [`${cabeza('Casas de Comunión', veTodo() ? '<button class="boton lleno" data-nueva="1">Nueva casa</button>' : '')}
         ${casas.length ? buscador('casas', 'Buscar casa, guía, integrante o dirección') : ''}
-        <div class="rejilla">${casas.map((c) => `<article class="tarjeta" data-buscar="${esc([c.nombre, c.sede, c.dia, c.guia, c.encargado, c.direccion, c.miembros].join(' | '))}"><h2>${esc(c.nombre)}</h2>
+        <div class="rejilla" data-corta="9" data-lista="casas">${casas.map((c) => `<article class="tarjeta" data-buscar="${esc([c.nombre, c.sede, c.dia, c.guia, c.encargado, c.direccion, c.miembros].join(' | '))}"><h2>${esc(c.nombre)}</h2>
           <p class="suave">${esc(c.sede)} · ${esc(c.dia)} ${esc(c.hora)}</p><p class="suave">Guía: ${esc(c.guia || 'sin asignar')}</p>
           <p class="suave" data-hallado="${esc(c.miembros)}" hidden></p>
           <p style="margin:10px 0"><span class="chip">${c.total} integrantes</span> ${c.activa ? '' : '<span class="chip rojo">Inactiva</span>'}</p>
@@ -864,6 +913,7 @@
             <div>${campo('anfitrion', 'Anfitrión', d.anfitrion)}</div><div>${campo('anfitrion_tel', 'Teléfono del anfitrión', d.anfitrion_tel, 'type="tel"')}</div></div>
           ${campo('direccion', 'Dirección exacta', d.direccion)}
           <h2 style="margin:24px 0 10px">Integrantes</h2>
+          <p class="suave" style="margin-bottom:10px">Toque un nombre para ver o completar sus datos.</p>
           <div class="filas" id="miembros">${(d.integrantes.length ? d.integrantes : [{}]).map(filaIntegrante).join('')}</div>
           <button type="button" class="boton chico" data-agregar="1" style="margin-top:10px">Agregar integrante</button>
           ${area('notas', 'Notas', d.notas)}
@@ -929,7 +979,7 @@
           </div>
         </form>
         <h2 style="margin:28px 0 12px">Reportes anteriores</h2>
-        <div class="filas">${historial.map((h) => `<div class="fila"><div><b>${esc(h.casa)}</b><div class="suave">${fecha(h.fecha)}</div></div>
+        <div class="filas" data-corta="4" data-lista="historial">${historial.map((h) => `<div class="fila"><div><b>${esc(h.casa)}</b><div class="suave">${fecha(h.fecha)}</div></div>
           <span class="chip verde">${h.presentes || 0} presentes</span><span class="chip rojo">${h.ausentes || 0} ausentes</span>
           <span class="chip oro">${h.justificados || 0} justificados</span><span class="chip">${h.visitas} visitas</span><b>${colones(h.ofrenda)}</b>
           <button class="boton chico" data-abrir="${h.casa_id}|${h.fecha}">Abrir</button></div>`).join('') || vacio('Todavía no hay reportes.')}</div>`,
@@ -962,12 +1012,12 @@
       const llegada = (s) => new Date(s.creado).toLocaleDateString('es-CR', { day: 'numeric', month: 'short' });
       const porContactar = solicitudes.filter((s) => !s.atendida).length;
       const bandeja = !solicitudes.length ? '' : `<h2 style="margin-bottom:12px">Solicitudes desde la página (${porContactar} por contactar)</h2>
-        <div class="filas" style="margin-bottom:28px">${solicitudes.map((s) => `<div class="fila"><div><b>${esc(s.nombre)}</b> ${s.atendida ? '<span class="chip verde">Contactada</span>' : '<span class="chip oro">Por contactar</span>'}
+        <div class="filas" data-corta="0" data-lista="solicitudes">${solicitudes.map((s) => `<div class="fila" ${s.atendida ? '' : 'data-vital'}><div><b>${esc(s.nombre)}</b> ${s.atendida ? '<span class="chip verde">Contactada</span>' : '<span class="chip oro">Por contactar</span>'}
           <div class="suave">${esc([s.telefono, s.barrio, s.interes, llegada(s)].filter(Boolean).join(' · '))}</div>${s.mensaje ? `<div class="suave">${esc(s.mensaje)}</div>` : ''}</div>
           ${contactar(s, 'Recibimos su solicitud para integrarse a un grupo. ¿Cuándo podemos conversar?')}
           ${s.atendida ? '' : `<button class="boton chico lleno" data-atender="${s.id}">Ya la contacté</button>`}
           <button class="boton chico" data-registrar="${s.id}">Registrar como persona nueva</button>
-          <button class="boton chico" data-descartar="${s.id}">Eliminar</button></div>`).join('')}</div>`;
+          <button class="boton chico" data-descartar="${s.id}">Eliminar</button></div>`).join('')}</div><div style="height:28px"></div>`;
       // El otro guía de la casa donde sirve cada guía
       const pareja = (id) => { const c = casas.find((x) => x.guia_id && x.guia2_id && [x.guia_id, x.guia2_id].includes(id));
         if (!c) return null;
@@ -1003,7 +1053,7 @@
           (abierta ? `<div class="dos"><div>${lista('tipo', '¿Visita o llamada?', [['visita', 'Visita'], ['llamada', 'Llamada']])}</div>
              <div>${campo('fecha', 'Fecha', iso(), `type="date" max="${iso()}" required`)}</div></div>`
             + area('nota', '¿Qué se hizo y cómo está la persona?') + lista('resultado', 'Resultado', Object.entries(RESULTADOS)) : '')
-          + `<h2 style="margin:24px 0 10px">Reportes anteriores</h2><div class="filas">${anteriores.map((n) => `<div class="fila"><div>${esc(n.nota)}
+          + `<h2 style="margin:24px 0 10px">Reportes anteriores</h2><div class="filas" data-corta="3" data-lista="notas">${anteriores.map((n) => `<div class="fila"><div>${esc(n.nota)}
             <div class="suave">${fecha(n.fecha)} · ${n.tipo === 'llamada' ? 'Llamada' : n.tipo === 'visita' ? 'Visita' : 'Nota'} · ${esc(n.autor)}${n.resultado ? ' · ' + RESULTADOS[n.resultado] : ''}</div></div></div>`).join('') || vacio('Todavía no hay reportes.')}</div>`,
           abierta ? (d) => api(`personas/${p.id}/notas`, 'POST', d) : null);
       };
@@ -1015,12 +1065,15 @@
         : p.fecha_limite < iso() ? '<span class="chip rojo">Vencido</span>' : '<span class="chip oro">En seguimiento</span>';
       return [`${cabeza('Personas nuevas', '<button class="boton lleno" data-nueva="1">Registrar persona</button>')}
         ${bandeja}${gente.length ? buscador('personas', 'Buscar por nombre, teléfono, guía o número') : ''}
-        <div class="filas">${gente.map((p) => `<div class="fila" data-buscar="${esc([consecutivo(p), p.nombre, p.telefono, p.direccion, p.actividad, p.guia, p.guia2].join(' | '))}"><div><span class="suave">${consecutivo(p)}</span> <b>${esc(p.nombre)}</b> ${chip(p)}${p.formacion ? ' <span class="chip verde">Escuela de Formación</span>' : ''}
-          <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · límite ${fecha(p.fecha_limite)} · ${p.notas} ${p.notas === 1 ? 'reporte' : 'reportes'}</div></div>
+        <div class="filas columnas2" data-corta="10" data-lista="personas">${gente.map((p) => ficha(
+          `data-buscar="${esc([consecutivo(p), p.nombre, p.telefono, p.direccion, p.actividad, p.guia, p.guia2].join(' | '))}" ${chip(p).includes('rojo') ? 'data-vital' : ''}`,
+          `<span class="suave">${consecutivo(p)}</span> <b>${esc(p.nombre)}</b><div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')}</div>`,
+          chip(p),
+          `<div class="suave">${esc(p.telefono || 'Sin teléfono')} · límite ${fecha(p.fecha_limite)} · ${p.notas} ${p.notas === 1 ? 'reporte' : 'reportes'}</div>${p.formacion ? '<span class="chip verde">Escuela de Formación</span>' : ''}
           ${p.estado === 'retirada' ? '' : contactar(p)}
           <button class="boton chico ${p.estado === 'seguimiento' ? 'lleno' : ''}" data-notas="${p.id}">${p.estado === 'seguimiento' ? 'Enviar reporte' : 'Historial'}</button>
           <button class="boton chico" data-editar="${p.id}">Editar</button>
-          <button class="boton chico" data-imprimir="${p.id}">Imprimir</button></div>`).join('') || vacio('No hay personas registradas.')}</div>`,
+          <button class="boton chico" data-imprimir="${p.id}">Imprimir</button>`)).join('') || vacio('No hay personas registradas.')}</div>`,
       (el) => {
         alClic(el, 'nueva', () => editar());
         alClic(el, 'editar', (id) => editar(gente.find((p) => p.id === id)));
@@ -1055,13 +1108,13 @@
       return [`${cabeza('Supervisión', puede && supervisables.length ? '<button class="boton lleno" data-nueva="1">Nueva supervisión</button>' : '')}
         ${casas.length > 1 || puede ? `<div class="rejilla" style="margin-bottom:18px">${casas.filter((c) => c.activa).map((c) => `<button class="fila ${c.id === casaSupervisada ? 'elegida' : ''}" data-casa="${c.id}">
           <b>${esc(c.nombre)}</b>${ultima(c) ? `<span class="chip verde">${fecha(ultima(c))}</span>` : '<span class="chip">Sin supervisar</span>'}</button>`).join('')}</div>` : ''}
-        ${visibles.map((s) => `<article class="tarjeta" style="margin-bottom:14px"><h2>${esc(s.casa)}</h2><p class="suave">${fecha(s.fecha)} · Supervisó: ${esc(s.autor)}</p>
+        <div class="filas" data-corta="5" data-lista="supervisiones">${visibles.map((s) => `<details class="tarjeta informe-casa" ${s.porConfirmar || s.porAprobar ? 'open data-vital' : visibles.length === 1 ? 'open' : ''}><summary><div><h2>${esc(s.casa)}</h2><p class="suave">${fecha(s.fecha)} · Supervisó: ${esc(s.autor)}</p></div>${s.porConfirmar ? '<span class="chip oro">Falta su Enterado</span>' : s.porAprobar ? '<span class="chip oro">Por aprobar</span>' : ''}</summary>
           ${s.aprobada ? (puede ? `<p style="margin-top:8px"><span class="chip verde">Aprobada por ${esc(s.aprobador)}</span></p>` : '') : '<p style="margin-top:8px"><span class="chip oro">Pendiente de aprobación: los guías aún no la ven</span></p>'}
           ${PARTES_SUPERVISION.filter(([k]) => s[k]).map(([k, t, tono]) => `<p style="margin:14px 0 4px"><span class="chip ${tono}">${t}</span></p><p>${lineas(s[k])}</p>`).join('')}
           ${s.enterados.length ? `<p style="margin-top:14px"><span class="chip verde">Enterado: ${esc(leidoPor(s))}</span></p>` : ''}
           ${s.sinLeer.length ? `<p style="margin-top:8px"><span class="chip">Falta confirmar: ${esc(s.sinLeer.join(', '))}</span></p>` : ''}
-          <p style="margin-top:14px">${s.porConfirmar ? `<button class="boton chico lleno" data-enterado="${s.id}">Enterado</button> ` : ''}${s.porAprobar ? `<button class="boton chico lleno" data-aprobar="${s.id}">Aprobar</button> ` : ''}${s.editable ? `<button class="boton chico" data-editar="${s.id}">${s.porAprobar ? 'Modificar y aprobar' : 'Editar'}</button> ` : ''}<button class="boton chico" data-imprimir="${s.id}">Imprimir / PDF</button></p></article>`).join('')
-          || vacio(puede ? 'Todavía no hay supervisiones registradas.' : 'Todavía no hay supervisiones de su casa.')}`,
+          <p style="margin-top:14px">${s.porConfirmar ? `<button class="boton chico lleno" data-enterado="${s.id}">Enterado</button> ` : ''}${s.porAprobar ? `<button class="boton chico lleno" data-aprobar="${s.id}">Aprobar</button> ` : ''}${s.editable ? `<button class="boton chico" data-editar="${s.id}">${s.porAprobar ? 'Modificar y aprobar' : 'Editar'}</button> ` : ''}<button class="boton chico" data-imprimir="${s.id}">Imprimir / PDF</button></p></details>`).join('')
+          || vacio(puede ? 'Todavía no hay supervisiones registradas.' : 'Todavía no hay supervisiones de su casa.')}</div>`,
       (el) => {
         alClic(el, 'nueva', () => editar({ casa_id: casaSupervisada }));
         alClic(el, 'casa', (id) => { casaSupervisada = casaSupervisada === id ? '' : id; return pintar(); });
@@ -1164,7 +1217,7 @@
         + (u.id ? lista('activo', 'Acceso', [['1', 'Activo'], ['0', 'Bloqueado']], String(u.activo)) : ''),
         (d) => api(u.id ? 'usuarios/' + u.id : 'usuarios', 'POST', { ...d, activo: d.activo !== '0' }));
       return [`${cabeza('Usuarios', '<button class="boton" data-probar="1">Probar correo</button><button class="boton lleno" data-nuevo="1">Nuevo usuario</button>')}
-        <div class="filas">${usuarios.map((u) => `<div class="fila"><div><b>${esc(u.nombre)}</b><div class="suave">${esc(u.correo)}</div></div>
+        <div class="filas columnas2" data-corta="12" data-lista="usuarios">${usuarios.map((u) => `<div class="fila"><div><b>${esc(u.nombre)}</b><div class="suave">${esc(u.correo)}</div></div>
           <span class="chip oro">${ROLES[u.rol]}</span>${u.activo ? '' : '<span class="chip rojo">Bloqueado</span>'}
           <button class="boton chico" data-editar="${u.id}">Editar</button></div>`).join('')}</div>`,
       (el) => {
