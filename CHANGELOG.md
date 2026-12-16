@@ -1,5 +1,11 @@
 # Red de Vida — Historial de versiones
 
+## 2.7 (16 de diciembre de 2026)
+
+- Sección nueva «Congregación»: cuántos niños, jóvenes, mujeres adultas y hombres adultos hay en la iglesia, y cuántos van a una Casa de Comunión o solo asisten a la iglesia.
+- Cada guía anota el sexo y el año de nacimiento de las personas de su casa.
+- Formulario público en `/censo` para quienes no van a una casa, con código QR para proyectar en `/censo-qr`. Lo que llega lo aprueba la Secretaría antes de contar.
+
 ## 2.6 (16 de diciembre de 2026)
 
 - Inicio: la gráfica de registros de casa muestra cada cuatrimestre con su nombre. Desde 45 días antes del cierre aparece también el siguiente, con un botón para abrirlo en Registro.

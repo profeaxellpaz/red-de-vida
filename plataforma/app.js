@@ -13,7 +13,7 @@
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', guias: 'Reunión de Guías y Encargados', colaboradores: 'Reunión de Colaboradores', pesca: 'Tirar las Redes', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
-  const PIE = '<footer class="version">Red de Vida · Versión 2.6 · Iglesia Casa de Comunión</footer>';
+  const PIE = '<footer class="version">Red de Vida · Versión 2.7 · Iglesia Casa de Comunión</footer>';
   // Preferencias de este dispositivo: tema y menú lateral
   // Las preferencias de pantalla solo se guardan si la persona aceptó las cookies (ver /legal.js)
   const OPCIONALES = ['tema', 'menu', 'calendario'];
@@ -221,7 +221,7 @@
 
   // ---------- Vistas ----------
   const VISTAS = {
-    inicio: ['🏠', 'Inicio'], casas: ['🏘️', 'Casas'], registro: ['📋', 'Registro'], reportes: ['📝', 'Reportes'],
+    inicio: ['🏠', 'Inicio'], casas: ['🏘️', 'Casas'], congregacion: ['⛪', 'Congregación'], registro: ['📋', 'Registro'], reportes: ['📝', 'Reportes'],
     personas: ['🌱', 'Nuevas'], supervision: ['🔎', 'Supervisión'], cronograma: ['🗓️', 'Cronograma'], colaboradores: ['🙋', 'Colaboradores'], usuarios: ['👥', 'Usuarios'], avisos: ['🔔', 'Notificaciones']
   };
   // Qué secciones ve cada rol. Los permisos sobre los datos los decide el servidor.
@@ -800,8 +800,121 @@
     }];
   }
 
+  // ---------- Congregación: cuántos somos ----------
+  // Rangos de edad del censo. El grupo sale del año de nacimiento, así cada persona pasa sola al siguiente
+  const EDAD_NINOS = 12, EDAD_JOVENES = 29;
+  const GRUPOS = [['ninos', '👧', 'Niños'], ['jovenes', '🧑', 'Jóvenes'], ['mujeres', '👩', 'Mujeres adultas'], ['hombres', '👨', 'Hombres adultos']];
+  const grupoDe = (p) => {
+    if (!p.sexo || !p.nacimiento) return null;
+    const edad = new Date().getFullYear() - p.nacimiento;
+    return edad <= EDAD_NINOS ? 'ninos' : edad <= EDAD_JOVENES ? 'jovenes' : p.sexo === 'F' ? 'mujeres' : 'hombres';
+  };
+  function resumenCenso(casas, iglesia) {
+    const gente = [...casas, ...iglesia], n = {};
+    for (const p of gente) { const g = grupoDe(p) || 'sin'; n[g] = (n[g] || 0) + 1; }
+    const cifra = (x, t) => `<div class="tarjeta"><div class="cifra color">${x}</div><div class="suave">${t}</div></div>`;
+    return `<div class="rejilla cifras censo">${cifra(gente.length, 'Personas en la iglesia')}${GRUPOS.map(([k, i, t]) => cifra(n[k] || 0, i + ' ' + t)).join('')}</div>
+      <div class="rejilla cifras censo dos-cifras">${cifra(casas.length, '🏠 Van a una Casa de Comunión')}${cifra(iglesia.length, '⛪ Solo asisten a la iglesia')}</div>
+      ${n.sin ? `<p class="suave">${n.sin === 1 ? 'A 1 persona de las casas le faltan' : `A ${n.sin} personas de las casas les faltan`} el sexo o el año de nacimiento: ya ${n.sin === 1 ? 'cuenta' : 'cuentan'} en el total, pero todavía no en los grupos de edad.</p>` : ''}
+      <p class="suave">Niños: hasta ${EDAD_NINOS} años. Jóvenes: de ${EDAD_NINOS + 1} a ${EDAD_JOVENES}. Adultos: de ${EDAD_JOVENES + 1} en adelante.</p>`;
+  }
+  const filaCenso = (p) => `<div class="fila censo-fila" data-integrante="${p.id}" data-buscar="${esc(p.nombre + ' | ' + p.casa)}">
+    <div><b>${esc(p.nombre)}</b><div class="suave">${esc(p.casa)}</div></div>
+    <select aria-label="¿Mujer u hombre?"><option value="">Elija…</option><option value="F" ${p.sexo === 'F' ? 'selected' : ''}>Mujer</option><option value="M" ${p.sexo === 'M' ? 'selected' : ''}>Hombre</option></select>
+    <input inputmode="numeric" maxlength="4" placeholder="Año, ej. 1990" aria-label="Año en que nació" value="${esc(p.nacimiento)}">
+    <span class="chip ${grupoDe(p) ? 'verde' : 'oro'}">${GRUPOS.find(([k]) => k === grupoDe(p))?.[2] || 'Falta completar'}</span></div>`;
+
+  async function vistaCongregacion() {
+    const { casas, iglesia: todos } = await api('censo');
+    const todo = veTodo();
+    const iglesia = todos.filter((p) => p.revisado), porRevisar = todos.filter((p) => !p.revisado);
+    const faltan = () => casas.filter((p) => !grupoDe(p)).length;
+    const textoFaltan = () => { const n = faltan(); return !casas.length ? '' : !n ? '✅ Todas las personas están completas.' : n === 1 ? 'Falta 1 persona por completar.' : `Faltan ${n} personas por completar.`; };
+    // Aviso de nombre repetido para revisar antes de aprobar
+    const parecida = (p) => {
+      const igual = (x) => x.id !== p.id && llano(x.nombre).trim() === llano(p.nombre).trim();
+      const c = casas.find(igual);
+      return c ? 'Posible repetido: está en ' + c.casa : todos.some(igual) ? 'Posible repetido: ya hay alguien con ese nombre' : '';
+    };
+    const anio = new Date().getFullYear();
+    const editar = (p = {}) => ventana(p.id ? 'Editar persona' : 'Agregar persona que solo asiste a la iglesia',
+      campo('nombre', 'Nombre completo', p.nombre, 'required')
+      + lista('sexo', '¿Mujer u hombre?', [['', 'Elija…'], ['F', 'Mujer'], ['M', 'Hombre']], p.sexo)
+      + campo('nacimiento', 'Año en que nació', p.nacimiento, `type="number" required min="${anio - 115}" max="${anio}" placeholder="Ej: 1990" inputmode="numeric"`)
+      + campo('telefono', 'Teléfono (opcional)', p.telefono, 'type="tel"')
+      + (p.id && !p.revisado ? '<p class="suave" style="margin-top:12px">Al guardar queda aprobada y empieza a contar.</p>' : ''),
+      (d) => api('censo/' + (p.id || 'nueva'), 'POST', d));
+    const edad = (p) => { const e = anio - p.nacimiento; return e < 1 ? 'menos de 1 año' : e === 1 ? '1 año' : e + ' años'; };
+    const bandeja = !porRevisar.length ? '' : `<h2 style="margin:28px 0 6px">Llegaron por el formulario (${porRevisar.length} por revisar)</h2>
+      <p class="suave" style="margin-bottom:12px">No cuentan hasta que las apruebe.</p>
+      <div class="filas" data-corta="8" data-lista="censo-revisar">${porRevisar.map((p) => `<div class="fila"><div><b>${esc(p.nombre)}</b> ${parecida(p) ? `<span class="chip rojo">${esc(parecida(p))}</span>` : ''}
+        <div class="suave">${p.sexo === 'F' ? 'Mujer' : 'Hombre'} · ${edad(p)} · ${esc(p.telefono)}</div></div>
+        <button class="boton chico lleno" data-aprobar="${p.id}">Aprobar</button><button class="boton chico" data-editar="${p.id}">Editar</button><button class="boton chico" data-eliminar="${p.id}">Eliminar</button></div>`).join('')}</div>
+      ${porRevisar.filter((p) => !parecida(p)).length > 1 ? '<div class="acciones"><button class="boton" data-todas="1">Aprobar todas las que no parecen repetidas</button></div>' : ''}`;
+    const soloIglesia = `<h2 style="margin:28px 0 12px">Solo asisten a la iglesia (${iglesia.length})</h2>
+      <div class="filas columnas2" data-corta="10" data-lista="censo-iglesia">${iglesia.map((p) => ficha(
+        `data-buscar="${esc(p.nombre + ' | ' + (p.telefono || ''))}"`,
+        `<b>${esc(p.nombre)}</b><div class="suave">${edad(p)}</div>`,
+        `<span class="chip">${GRUPOS.find(([k]) => k === grupoDe(p))[2]}</span>`,
+        `${p.telefono ? `<span class="suave">${esc(p.telefono)}</span>` : ''}${contactar(p, 'Nos alegra que nos acompañe en la iglesia. ¿Le gustaría conocer una Casa de Comunión?')}
+        <button class="boton chico" data-editar="${p.id}">Editar</button><button class="boton chico" data-eliminar="${p.id}">Eliminar</button>`)).join('') || vacio('Todavía no hay nadie anotado. Muestre el código QR un domingo o agregue personas.')}</div>`;
+    const ordenadas = [...casas].sort((a, b) => !!grupoDe(a) - !!grupoDe(b));
+    const deCasas = `<h2 style="margin:28px 0 6px">${todo ? 'Personas de las Casas de Comunión' : 'Personas de su Casa de Comunión'}</h2>
+      ${casas.length ? `<p class="suave" style="margin-bottom:12px"><b data-faltan>${textoFaltan()}</b> Elija si es mujer u hombre y escriba el año en que nació. Se guarda solo.</p>
+      <div class="filas" data-corta="12" data-lista="censo-casas">${ordenadas.map(filaCenso).join('')}</div>`
+      : vacio(todo ? 'Todavía no hay integrantes en las casas.' : 'No tiene integrantes en su casa todavía. Agréguelos en la sección Registro.')}`;
+    return [`${cabeza('Congregación', todo ? '<a class="boton" href="/censo-qr" target="_blank" rel="noopener">Código QR</a><button class="boton" data-imprimir="1">Imprimir / PDF</button><button class="boton lleno" data-nueva="1">Agregar persona</button>' : '')}
+      ${todo ? `<div data-resumen>${resumenCenso(casas, iglesia)}</div>` : ''}
+      ${casas.length || todos.length ? `<div style="margin-top:18px">${buscador('congregacion', todo ? 'Buscar por nombre, casa o teléfono' : 'Buscar por nombre')}</div>` : ''}
+      ${todo ? bandeja + soloIglesia : ''}${deCasas}`,
+    (el) => {
+      enlazarBuscador(el);
+      $$('[data-integrante]', el).forEach((f) => {
+        const p = casas.find((x) => x.id === f.dataset.integrante), sexo = $('select', f), ano = $('input', f), chip = $('.chip', f);
+        // Se guarda en cuanto están los dos datos, sin redibujar para no interrumpir a quien va llenando la lista
+        let cola = Promise.resolve();
+        const guardar = () => {
+          if (!sexo.value || !/^\d{4}$/.test(ano.value)) return;
+          const d = { sexo: sexo.value, nacimiento: Number(ano.value) };
+          if (d.sexo === p.sexo && d.nacimiento === p.nacimiento) return;
+          chip.className = 'chip'; chip.textContent = 'Guardando…';
+          cola = cola.then(() => api(`censo/${p.id}/integrante`, 'POST', d)).then(() => {
+            Object.assign(p, d);
+            chip.className = 'chip verde'; chip.textContent = GRUPOS.find(([k]) => k === grupoDe(p))[2];
+            $('[data-faltan]', el).textContent = textoFaltan();
+            if (todo) $('[data-resumen]', el).innerHTML = resumenCenso(casas, iglesia);
+          }).catch((e) => { chip.className = 'chip rojo'; chip.textContent = 'No se guardó'; aviso(e.message); });
+        };
+        sexo.onchange = guardar; ano.oninput = guardar;
+      });
+      alClic(el, 'nueva', () => editar());
+      alClic(el, 'editar', (id) => editar(todos.find((p) => p.id === id)));
+      alClic(el, 'aprobar', async (id) => { await api('censo/aprobar', 'POST', { ids: [id] }); aviso('Aprobada'); await pintar(); });
+      alClic(el, 'todas', async () => {
+        const ids = porRevisar.filter((p) => !parecida(p)).map((p) => p.id);
+        if (!confirm(`¿Aprobar ${ids.length} personas? Empezarán a contar en el censo.`)) return;
+        await api('censo/aprobar', 'POST', { ids }); aviso('Aprobadas'); await pintar();
+      });
+      alClic(el, 'eliminar', async (id) => {
+        if (!confirm(`¿Eliminar a ${todos.find((p) => p.id === id).nombre} del censo? No se puede deshacer.`)) return;
+        await api('censo/' + id, 'DELETE'); aviso('Eliminada'); await pintar();
+      });
+      alClic(el, 'imprimir', () => {
+        // Solo cifras: la hoja impresa no lleva nombres
+        const columnasCenso = (t, gente) => `<tr><td>${esc(t)}</td>${GRUPOS.map(([k]) => `<td>${gente.filter((p) => grupoDe(p) === k).length}</td>`).join('')}<td>${gente.filter((p) => !grupoDe(p)).length}</td><td><b>${gente.length}</b></td></tr>`;
+        const nombres = [...new Set(casas.map((p) => p.casa))].sort((a, b) => a.localeCompare(b, 'es'));
+        $('#hoja').innerHTML = `<div class="vertical"><h1>CENSO DE LA IGLESIA CASA DE COMUNIÓN</h1><p>Generado el ${fecha(iso())}</p>
+          <table><tr><th></th>${GRUPOS.map(([, , t]) => `<th>${t}</th>`).join('')}<th>Sin completar</th><th>Total</th></tr>
+          ${nombres.map((c) => columnasCenso(c, casas.filter((p) => p.casa === c))).join('')}
+          ${columnasCenso('Solo asisten a la iglesia', iglesia)}${columnasCenso('TOTAL', [...casas, ...iglesia])}</table></div>`;
+        print();
+      });
+    }];
+  }
+
   let casaSupervisada = '';
   const PINTORES = {
+    congregacion: vistaCongregacion,
     colaboradores: () => (eventoAbierto ? vistaEvento() : pestana === 'banco' ? vistaBanco() : vistaEventos()),
     async avisos() {
       const { notificaciones, sinLeer } = await api('notificaciones');

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="es-CR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Somos familia — Iglesia Casa de Comunión</title>
+  <meta name="description" content="Anótese usted y su familia para saber cuántos somos en la Iglesia Casa de Comunión.">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/logo-icc.svg">
+  <link rel="stylesheet" href="/legal.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #07080f; color: #fff; font: 16px/1.55 'Plus Jakarta Sans', system-ui, sans-serif; }
+    main { max-width: 560px; margin: 0 auto; padding: 28px 18px 60px; }
+    img { height: 74px; display: block; margin: 0 auto 8px; }
+    h1 { text-align: center; line-height: 1.15; margin: 8px 0; }
+    p.nota { text-align: center; color: #a8adc2; }
+    .caja { background: #11131f; border: 1px solid rgba(255,255,255,.09); border-radius: 24px; padding: 18px 20px 22px; margin-top: 16px; }
+    .caja h2 { font-size: 1rem; margin: 0; display: flex; justify-content: space-between; align-items: center; min-height: 40px; }
+    label { display: block; font-weight: 700; font-size: .9rem; margin: 14px 0 6px; }
+    input:not([type=checkbox]), select { width: 100%; padding: 13px 14px; border-radius: 14px; border: 1px solid rgba(255,255,255,.22); background: #07080f; color: #fff; font: inherit; }
+    .acepto { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin-top: 20px; }
+    .acepto input { width: 22px; height: 22px; flex: 0 0 22px; margin: 0; }
+    a { color: #ffc43d; }
+    button { font: inherit; font-weight: 800; color: #fff; cursor: pointer; border-radius: 999px; background: none; border: 1px solid rgba(255,255,255,.28); }
+    .otra { width: 100%; margin-top: 16px; padding: 13px; }
+    .quitar { padding: 8px 14px; font-size: .85rem; font-weight: 700; }
+    button[type=submit] { width: 100%; margin-top: 20px; padding: 15px; border: 0; background: linear-gradient(100deg, #ffc43d, #ff3d5a 55%, #4d7cff); }
+    button[disabled] { opacity: .6; }
+    .error { color: #ff8a9b; text-align: center; margin-bottom: 0; }
+    .trampa { position: absolute; left: -9999px; }
+    [hidden] { display: none !important; }
+    #gracias { text-align: center; background: #11131f; border-radius: 24px; padding: 28px; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/logo-icc.svg" alt="Casa de Comunión">
+    <h1>Queremos saber cuántos somos</h1>
+    <p class="nota">Anótese usted y a las personas de su familia que vienen a la iglesia <b>pero no asisten a una Casa de Comunión</b>. A quienes ya asisten a una, los anota su guía.</p>
+    <form>
+      <div id="personas"></div>
+      <button type="button" class="otra">+ Agregar a otra persona de mi familia</button>
+      <div class="caja">
+        <label for="telefono" style="margin-top:0">Un teléfono o WhatsApp de la familia</label>
+        <input id="telefono" type="tel" required maxlength="20" autocomplete="tel">
+        <div class="trampa" aria-hidden="true"><input id="sitio" tabindex="-1" autocomplete="off"></div>
+        <label class="acepto"><input type="checkbox" id="acepto" required><span>Autorizo a la Iglesia Casa de Comunión a guardar estos datos para su censo y a contactarme, según la <a href="/privacidad" target="_blank" rel="noopener">Política de Privacidad</a>. Soy mayor de edad, y soy padre, madre o persona encargada de los menores que anoto.</span></label>
+        <button type="submit">Enviar</button>
+        <p class="error" role="alert"></p>
+      </div>
+    </form>
+    <div id="gracias" hidden><h2>¡Gracias por ser parte!</h2><p>Ya quedaron anotados.</p><p><a href="/">Ir a la página de la iglesia</a></p></div>
+  </main>
+  <template id="persona">
+    <fieldset class="caja persona">
+      <h2><span></span><button type="button" class="quitar">Quitar</button></h2>
+      <label>Nombre completo<input data-c="nombre" required minlength="3" maxlength="80"></label>
+      <label>¿Mujer u hombre?<select data-c="sexo" required><option value="">Elija…</option><option value="F">Mujer</option><option value="M">Hombre</option></select></label>
+      <label>Año en que nació<input data-c="nacimiento" required inputmode="numeric" pattern="(19|20)[0-9]{2}" maxlength="4" placeholder="Ej: 1990" title="Cuatro números, por ejemplo 1990"></label>
+    </fieldset>
+  </template>
+  <script>
+    const form = document.querySelector('form'), lista = document.querySelector('#personas'), otra = form.querySelector('.otra');
+    const boton = form.querySelector('[type=submit]'), error = form.querySelector('.error');
+    const numerar = () => {
+      [...lista.children].forEach((f, n, t) => {
+        f.querySelector('h2 span').textContent = n ? 'Familiar ' + n : 'Usted';
+        f.querySelector('.quitar').hidden = t.length === 1;
+      });
+      otra.hidden = lista.children.length >= 15;
+    };
+    const agregar = () => {
+      const f = document.querySelector('#persona').content.firstElementChild.cloneNode(true);
+      f.querySelector('.quitar').onclick = () => { f.remove(); numerar(); };
+      lista.append(f); numerar(); return f;
+    };
+    agregar();
+    otra.onclick = () => agregar().querySelector('input').focus();
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      boton.disabled = true; error.textContent = '';
+      try {
+        const personas = [...lista.children].map((f) => Object.fromEntries([...f.querySelectorAll('[data-c]')].map((x) => [x.dataset.c, x.value])));
+        const r = await fetch('/api/censo', { method: 'POST', headers: { 'content-type': 'application/json', 'x-app': '1' },
+          body: JSON.stringify({ personas, telefono: form.querySelector('#telefono').value, acepto: form.querySelector('#acepto').checked, sitio: form.querySelector('#sitio').value }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'No se pudo enviar. Intente de nuevo.');
+        form.hidden = true; document.querySelector('.nota').hidden = true; document.querySelector('#gracias').hidden = false;
+      } catch (err) {
+        error.textContent = err instanceof TypeError ? 'No hay conexión. Intente de nuevo.' : err.message;
+        boton.disabled = false;
+      }
+    };
+  </script>
+  <script src="/legal.js"></script>
+</body>
+</html>

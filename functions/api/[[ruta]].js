@@ -13,8 +13,11 @@ const prepararTabla = async (db) => {
   await db.prepare('CREATE TABLE IF NOT EXISTS aceptaciones (usuario_id TEXT NOT NULL, version TEXT NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (usuario_id, version))').run();
   await db.prepare('CREATE TABLE IF NOT EXISTS actividades_ocultas (actividad_id TEXT PRIMARY KEY)').run();
   await db.prepare('CREATE TABLE IF NOT EXISTS solicitudes (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, telefono TEXT NOT NULL, barrio TEXT, interes TEXT, mensaje TEXT, creado INTEGER NOT NULL, atendida INTEGER NOT NULL DEFAULT 0)').run();
+  await db.prepare('CREATE TABLE IF NOT EXISTS censo (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, telefono TEXT, sexo TEXT NOT NULL, nacimiento INTEGER NOT NULL, revisado INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL)').run();
   // Si la columna ya existe, D1 responde con error y se sigue
-  await db.prepare('ALTER TABLE reportes ADD COLUMN meta INTEGER').run().catch((e) => { if (!/duplicate column/i.test(String(e))) throw e; });
+  for (const columna of ['reportes ADD COLUMN meta INTEGER', 'integrantes ADD COLUMN sexo TEXT', 'integrantes ADD COLUMN nacimiento INTEGER']) {
+    await db.prepare('ALTER TABLE ' + columna).run().catch((e) => { if (!/duplicate column/i.test(String(e))) throw e; });
+  }
   conTabla = true;
 };
 // La sesión vence sin actividad: 10 minutos en pantalla, con 1 de margen para el aviso de actividad
@@ -25,6 +28,13 @@ const exigir = (condicion, mensaje, estado = 400) => { if (!condicion) throw new
 const texto = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const esFecha = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 const uid = () => crypto.randomUUID();
+// Sexo y año de nacimiento de una persona del censo
+function datosCenso(x) {
+  const nacimiento = Number(x?.nacimiento), actual = Number(hoyCR().slice(0, 4));
+  exigir(['F', 'M'].includes(x?.sexo), 'Indique si es mujer u hombre.');
+  exigir(Number.isInteger(nacimiento) && nacimiento >= actual - 115 && nacimiento <= actual, 'Escriba el año de nacimiento con cuatro números, por ejemplo 1990.');
+  return { sexo: x.sexo, nacimiento };
+}
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
 
@@ -184,6 +194,36 @@ async function atender(request, env, avisar) {
     }
     return json({ ok: true });
   }
+  // Formulario público del censo: quienes asisten a la iglesia pero no a una Casa de Comunión
+  if (recurso === 'censo' && m === 'POST' && !id) {
+    if (b.sitio) return json({ ok: true });
+    const gente = Array.isArray(b.personas) ? b.personas : [], telefono = texto(b.telefono, 20);
+    exigir(gente.length >= 1 && gente.length <= 15, 'Anote de 1 a 15 personas por envío.');
+    exigir(/^[\d\s()+-]+$/.test(telefono) && telefono.replace(/\D/g, '').length >= 8, 'Escriba un número de teléfono válido.');
+    exigir(b.acepto === true, 'Debe autorizar el uso de sus datos para poder anotarles.');
+    const filas = gente.map((x) => {
+      const nombre = texto(x?.nombre, 80);
+      exigir(nombre.length >= 3 && !/https?:|www\.|[<>]/i.test(nombre), 'Escriba el nombre completo de cada persona.');
+      return { nombre, ...datosCenso(x) };
+    });
+    // Topes amplios: un domingo toda la iglesia envía desde el mismo wifi
+    const hora = new Date().toISOString().slice(0, 13), origen = `censo:${request.headers.get('cf-connecting-ip') || 'local'}:`;
+    const propios = await db.prepare('SELECT COUNT(*) AS n FROM envios WHERE substr(clave, 1, ?) = ? AND fecha = ?').bind(origen.length, origen, hora).first();
+    const espera = await db.prepare('SELECT COUNT(*) AS n FROM censo WHERE revisado = 0').first();
+    exigir(propios.n < 400 && espera.n + filas.length <= 3000, 'Recibimos muchos envíos. Intente más tarde.', 429);
+    const nuevas = [];
+    for (const x of filas) {
+      // Enviar dos veces el mismo formulario no duplica a nadie
+      if (!(await db.prepare('SELECT 1 FROM censo WHERE lower(nombre) = lower(?) AND nacimiento = ? AND telefono = ?').bind(x.nombre, x.nacimiento, telefono).first())) nuevas.push(x);
+    }
+    if (nuevas.length) {
+      await db.batch([
+        db.prepare('INSERT INTO envios VALUES (?,?)').bind(origen + uid(), hora),
+        ...nuevas.map((x) => db.prepare('INSERT INTO censo (id,nombre,telefono,sexo,nacimiento,creado) VALUES (?,?,?,?,?,?)').bind(uid(), x.nombre, telefono, x.sexo, x.nacimiento, Date.now()))
+      ]);
+    }
+    return json({ ok: true });
+  }
   // Agenda de la página principal: solo actividades generales y abiertas; nunca las de una casa ni las reuniones internas
   if (recurso === 'agenda' && m === 'GET') {
     const filas = (await db.prepare(`SELECT titulo, tipo, fecha, hora, lugar FROM actividades
@@ -338,8 +378,10 @@ async function atender(request, env, avisar) {
       'Casas': `SELECT c.nombre, c.sede, g.nombre AS guia, g2.nombre AS segundo_guia, e.nombre AS encargado, c.dia, c.hora, c.direccion,
         CASE c.activa WHEN 1 THEN 'sí' ELSE 'no' END AS activa FROM casas c LEFT JOIN usuarios g ON g.id = c.guia_id
         LEFT JOIN usuarios g2 ON g2.id = c.guia2_id LEFT JOIN usuarios e ON e.id = c.encargado_id ORDER BY c.nombre`,
-      'Integrantes': `SELECT c.nombre AS casa, i.nombre, i.telefono, CASE i.activo WHEN 1 THEN 'sí' ELSE 'no' END AS activo
-        FROM integrantes i JOIN casas c ON c.id = i.casa_id ORDER BY c.nombre, i.nombre`,
+      'Integrantes': `SELECT c.nombre AS casa, i.nombre, i.telefono, CASE i.sexo WHEN 'F' THEN 'mujer' WHEN 'M' THEN 'hombre' END AS sexo, i.nacimiento,
+        CASE i.activo WHEN 1 THEN 'sí' ELSE 'no' END AS activo FROM integrantes i JOIN casas c ON c.id = i.casa_id ORDER BY c.nombre, i.nombre`,
+      'Solo asisten a la iglesia': `SELECT nombre, telefono, CASE sexo WHEN 'F' THEN 'mujer' ELSE 'hombre' END AS sexo, nacimiento,
+        CASE revisado WHEN 1 THEN 'sí' ELSE 'no' END AS revisado FROM censo ORDER BY nombre`,
       'Reportes': `SELECT c.nombre AS casa, r.fecha, r.ofrenda, CASE r.meta WHEN 1 THEN 'Sí' WHEN 0 THEN 'No' END AS meta_corban, r.visitas, r.tema, r.observaciones, x.nombre AS enviado_por
         FROM reportes r JOIN casas c ON c.id = r.casa_id LEFT JOIN usuarios x ON x.id = r.creado_por ORDER BY r.fecha, c.nombre`,
       'Asistencias': `SELECT c.nombre AS casa, r.fecha, i.nombre AS integrante, a.estado, a.motivo FROM asistencias a
@@ -530,6 +572,46 @@ async function atender(request, env, avisar) {
     exigir(i, 'No existe.', 404);
     exigir(todo, 'Solo la Secretaría, el Pastor o el Administrador pueden quitar personas.', 403);
     await db.prepare('UPDATE integrantes SET activo = 0 WHERE id = ?').bind(id).run();
+    return json({ ok: true });
+  }
+
+  // ---------- Congregación (censo) ----------
+  if (recurso === 'censo') {
+    if (m === 'GET') {
+      const activas = (await casasDe(db, u)).filter((c) => c.activa);
+      const casas = (await db.prepare(`SELECT i.id, i.nombre, i.telefono, i.sexo, i.nacimiento, i.casa_id, c.nombre AS casa
+        FROM integrantes i JOIN casas c ON c.id = i.casa_id WHERE i.activo = 1 AND i.casa_id IN (SELECT value FROM json_each(?))
+        ORDER BY c.nombre, i.nombre COLLATE NOCASE`).bind(JSON.stringify(activas.map((c) => c.id))).all()).results;
+      if (!todo) return json({ casas, iglesia: [] });
+      return json({ casas, iglesia: (await db.prepare('SELECT * FROM censo ORDER BY revisado, nombre COLLATE NOCASE').all()).results });
+    }
+    // Sexo y edad de un integrante: lo completan quienes tienen acceso a su casa
+    if (m === 'POST' && sub === 'integrante') {
+      const i = await db.prepare('SELECT casa_id FROM integrantes WHERE id = ? AND activo = 1').bind(id).first();
+      exigir(i, 'Esa persona ya no está en la lista.', 404);
+      await exigirCasa(db, u, i.casa_id);
+      const d = datosCenso(b);
+      await db.prepare('UPDATE integrantes SET sexo = ?, nacimiento = ? WHERE id = ?').bind(d.sexo, d.nacimiento, id).run();
+      return json({ ok: true });
+    }
+    exigir(todo, 'Solo la Secretaría, el Pastor o el Administrador.', 403);
+    if (m === 'DELETE' && id) {
+      await db.prepare('DELETE FROM censo WHERE id = ?').bind(id).run();
+      return json({ ok: true });
+    }
+    exigir(m === 'POST', 'No encontrado.', 404);
+    // Aprobar de una vez lo que llegó por el formulario: solo lo que se vio en pantalla
+    if (id === 'aprobar') {
+      const ids = Array.isArray(b.ids) ? b.ids.map(String) : [];
+      await db.prepare('UPDATE censo SET revisado = 1 WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).run();
+      return json({ ok: true });
+    }
+    exigir(id, 'No encontrado.', 404);
+    const nombre = texto(b.nombre, 80);
+    exigir(nombre, 'Escriba el nombre.');
+    const d = datosCenso(b), fila = [nombre, texto(b.telefono, 30), d.sexo, d.nacimiento];
+    if (id !== 'nueva') await db.prepare('UPDATE censo SET nombre = ?, telefono = ?, sexo = ?, nacimiento = ?, revisado = 1 WHERE id = ?').bind(...fila, id).run();
+    else await db.prepare('INSERT INTO censo (nombre,telefono,sexo,nacimiento,id,revisado,creado) VALUES (?,?,?,?,?,1,?)').bind(...fila, uid(), Date.now()).run();
     return json({ ok: true });
   }
 
