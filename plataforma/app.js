@@ -13,7 +13,7 @@
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', guias: 'Reunión de Guías y Encargados', colaboradores: 'Reunión de Colaboradores', pesca: 'Tirar las Redes', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
-  const PIE = '<footer class="version">Red de Vida · Versión 2.7 · Iglesia Casa de Comunión</footer>';
+  const PIE = '<footer class="version">Red de Vida · Versión 2.8 · Iglesia Casa de Comunión</footer>';
   // Preferencias de este dispositivo: tema y menú lateral
   // Las preferencias de pantalla solo se guardan si la persona aceptó las cookies (ver /legal.js)
   const OPCIONALES = ['tema', 'menu', 'calendario'];

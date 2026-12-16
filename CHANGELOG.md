@@ -1,5 +1,9 @@
 # Red de Vida — Historial de versiones
 
+## 2.8 (16 de diciembre de 2026)
+
+- El formulario del censo y la pantalla del código QR se titulan «Somos familia».
+
 ## 2.7 (16 de diciembre de 2026)
 
 - Sección nueva «Congregación»: cuántos niños, jóvenes, mujeres adultas y hombres adultos hay en la iglesia, y cuántos van a una Casa de Comunión o solo asisten a la iglesia.
