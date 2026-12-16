@@ -13,7 +13,7 @@
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', guias: 'Reunión de Guías y Encargados', colaboradores: 'Reunión de Colaboradores', pesca: 'Tirar las Redes', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
-  const PIE = '<footer class="version">Red de Vida · Versión 2.3 · Iglesia Casa de Comunión</footer>';
+  const PIE = '<footer class="version">Red de Vida · Versión 2.5 · Iglesia Casa de Comunión</footer>';
   // Preferencias de este dispositivo: tema y menú lateral
   // Las preferencias de pantalla solo se guardan si la persona aceptó las cookies (ver /legal.js)
   const OPCIONALES = ['tema', 'menu', 'calendario'];
@@ -531,6 +531,7 @@
       '', `✅ *Asistencia (${presentes.length})*`, lista(presentes.map((i) => '• ' + i.nombre)),
       '', `❌ *Ausentes (${ausentes.length})*`, lista(ausentes.map((i) => '• ' + i.nombre + motivo(marcas[i.id]))),
       '', `💰 *Corbán:* ${colones(r.ofrenda)}`,
+      ...(r.meta == null ? [] : [`🎯 *Meta de Corbán:* ${r.meta ? '✅ Sí se llegó' : '❌ No se llegó'}`]),
       '', '📝 *Notas*', ...[r.tema && 'Tema: ' + r.tema, r.observaciones || (r.tema ? '' : 'Sin notas')].filter(Boolean),
       '', `🙋 *Visitas:* ${r.visitas}`,
       ...(nuevas.length ? [`🌱 *Personas nuevas:* ${nuevas.join(', ')}`] : []),
@@ -545,6 +546,7 @@
       <tr>${celda('Casa', casa.nombre)}${celda('Fecha de la reunión', r.fecha)}</tr>
       <tr>${celda('Guía', casa.guia)}${celda('Enviado por', r.autor)}</tr>
       <tr>${celda('Ofrenda (Corbán)', colones(r.ofrenda))}${celda('Visitas', r.visitas)}</tr>
+      <tr>${celda('Meta de Corbán', r.meta == null ? 'Sin indicar' : r.meta ? 'Sí se llegó' : 'No se llegó')}<td></td></tr>
       <tr><td colspan="2"><b>Tema:</b> ${esc(r.tema)}</td></tr></table>
       <table><tr><th>Integrante</th><th>Asistencia</th><th>Motivo</th></tr>
       ${gente.filter((i) => marcas[i.id]).map((i) => `<tr><td>${esc(i.nombre)}</td><td>${ESTADO[marcas[i.id].estado]}</td><td>${esc(marcas[i.id].motivo)}</td></tr>`).join('')}
@@ -1012,6 +1014,8 @@
             || vacio(`Agregue integrantes en la sección ${permitida('casas') ? 'Casas' : 'Registro'}.`)}</div>
           <div class="dos"><div>${campo('ofrenda', 'Ofrenda (Corbán) en colones', r.ofrenda ?? '', 'type="number" min="0" step="1" inputmode="numeric"')}</div>
           <div>${campo('visitas', 'Cantidad de visitas', r.visitas ?? '', 'type="number" min="0" step="1" inputmode="numeric"')}</div></div>
+          <fieldset class="meta"><legend>¿Se llegó a la meta de Corbán?</legend>${[[1, 'Sí se llegó'], [0, 'No se llegó']].map(([v, t]) =>
+            `<label><input type="radio" name="meta" value="${v}" ${r.meta === v ? 'checked' : ''} ${reporte && r.meta == null ? '' : 'required'}>${t}</label>`).join('')}</fieldset>
           ${campo('tema', 'Tema compartido', r.tema)}${area('observaciones', 'Observaciones', r.observaciones)}
           <div class="acciones">${reporte ? '<button type="button" class="boton whatsapp" data-compartir="1">Compartir por WhatsApp</button><button type="button" class="boton" data-imprimir="1">Imprimir / PDF</button>' : ''}${puede ? `<button class="boton lleno">${reporte ? 'Actualizar reporte' : 'Enviar reporte'}</button>` : ''}</div>
           </div>
@@ -1019,7 +1023,7 @@
         <h2 style="margin:28px 0 12px">Reportes anteriores</h2>
         <div class="filas" data-corta="4" data-lista="historial">${historial.map((h) => `<div class="fila"><div><b>${esc(h.casa)}</b><div class="suave">${fecha(h.fecha)}</div></div>
           <span class="chip verde">${h.presentes || 0} presentes</span><span class="chip rojo">${h.ausentes || 0} ausentes</span>
-          <span class="chip oro">${h.justificados || 0} justificados</span><span class="chip">${h.visitas} visitas</span><b>${colones(h.ofrenda)}</b>
+          <span class="chip oro">${h.justificados || 0} justificados</span><span class="chip">${h.visitas} visitas</span><b>${colones(h.ofrenda)}</b>${h.meta == null ? '' : `<span class="chip ${h.meta ? 'verde' : 'rojo'}">${h.meta ? 'Meta cumplida' : 'Meta no cumplida'}</span>`}
           <button class="boton chico" data-abrir="${h.casa_id}|${h.fecha}">Abrir</button></div>`).join('') || vacio('Todavía no hay reportes.')}</div>`,
       (el) => {
         const form = $('#rep', el);

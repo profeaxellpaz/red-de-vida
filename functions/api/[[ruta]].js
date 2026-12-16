@@ -13,6 +13,8 @@ const prepararTabla = async (db) => {
   await db.prepare('CREATE TABLE IF NOT EXISTS aceptaciones (usuario_id TEXT NOT NULL, version TEXT NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (usuario_id, version))').run();
   await db.prepare('CREATE TABLE IF NOT EXISTS actividades_ocultas (actividad_id TEXT PRIMARY KEY)').run();
   await db.prepare('CREATE TABLE IF NOT EXISTS solicitudes (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, telefono TEXT NOT NULL, barrio TEXT, interes TEXT, mensaje TEXT, creado INTEGER NOT NULL, atendida INTEGER NOT NULL DEFAULT 0)').run();
+  // Si la columna ya existe, D1 responde con error y se sigue
+  await db.prepare('ALTER TABLE reportes ADD COLUMN meta INTEGER').run().catch((e) => { if (!/duplicate column/i.test(String(e))) throw e; });
   conTabla = true;
 };
 // La sesión vence sin actividad: 10 minutos en pantalla, con 1 de margen para el aviso de actividad
@@ -338,7 +340,7 @@ async function atender(request, env, avisar) {
         LEFT JOIN usuarios g2 ON g2.id = c.guia2_id LEFT JOIN usuarios e ON e.id = c.encargado_id ORDER BY c.nombre`,
       'Integrantes': `SELECT c.nombre AS casa, i.nombre, i.telefono, CASE i.activo WHEN 1 THEN 'sí' ELSE 'no' END AS activo
         FROM integrantes i JOIN casas c ON c.id = i.casa_id ORDER BY c.nombre, i.nombre`,
-      'Reportes': `SELECT c.nombre AS casa, r.fecha, r.ofrenda, r.visitas, r.tema, r.observaciones, x.nombre AS enviado_por
+      'Reportes': `SELECT c.nombre AS casa, r.fecha, r.ofrenda, CASE r.meta WHEN 1 THEN 'Sí' WHEN 0 THEN 'No' END AS meta_corban, r.visitas, r.tema, r.observaciones, x.nombre AS enviado_por
         FROM reportes r JOIN casas c ON c.id = r.casa_id LEFT JOIN usuarios x ON x.id = r.creado_por ORDER BY r.fecha, c.nombre`,
       'Asistencias': `SELECT c.nombre AS casa, r.fecha, i.nombre AS integrante, a.estado, a.motivo FROM asistencias a
         JOIN reportes r ON r.id = a.reporte_id JOIN casas c ON c.id = r.casa_id JOIN integrantes i ON i.id = a.integrante_id ORDER BY r.fecha, c.nombre, i.nombre`,
@@ -569,6 +571,8 @@ async function atender(request, env, avisar) {
     const ofrenda = Number(b.ofrenda || 0), visitas = Number(b.visitas || 0);
     exigir(Number.isInteger(ofrenda) && ofrenda >= 0 && Number.isInteger(visitas) && visitas >= 0,
       'La ofrenda y las visitas deben ser números enteros.');
+    // Sin respuesta queda vacío (reportes anteriores a esta pregunta) y no borra la que ya hubiera
+    const meta = ['0', '1'].includes(String(b.meta)) ? Number(b.meta) : null;
     const propios = new Set((await db.prepare('SELECT id FROM integrantes WHERE casa_id = ?').bind(b.casa_id).all()).results.map((x) => x.id));
     const lista = Array.isArray(b.asistencias) ? b.asistencias : [];
     exigir(lista.every((a) => propios.has(a.integrante_id) && ['presente', 'ausente', 'justificado'].includes(a.estado)),
@@ -576,10 +580,10 @@ async function atender(request, env, avisar) {
     const previo = await db.prepare('SELECT id FROM reportes WHERE casa_id = ? AND fecha = ?').bind(b.casa_id, b.fecha).first();
     const rid = previo?.id || uid();
     await db.batch([
-      db.prepare(`INSERT INTO reportes (id,casa_id,fecha,ofrenda,visitas,tema,observaciones,creado_por) VALUES (?,?,?,?,?,?,?,?)
-        ON CONFLICT(casa_id,fecha) DO UPDATE SET ofrenda=excluded.ofrenda, visitas=excluded.visitas,
+      db.prepare(`INSERT INTO reportes (id,casa_id,fecha,ofrenda,meta,visitas,tema,observaciones,creado_por) VALUES (?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(casa_id,fecha) DO UPDATE SET ofrenda=excluded.ofrenda, meta=COALESCE(excluded.meta, meta), visitas=excluded.visitas,
         tema=excluded.tema, observaciones=excluded.observaciones, creado_por=excluded.creado_por`)
-        .bind(rid, b.casa_id, b.fecha, ofrenda, visitas, texto(b.tema), texto(b.observaciones, 1000), u.id),
+        .bind(rid, b.casa_id, b.fecha, ofrenda, meta, visitas, texto(b.tema), texto(b.observaciones, 1000), u.id),
       ...lista.map((a) => db.prepare('INSERT OR REPLACE INTO asistencias VALUES (?,?,?,?)')
         .bind(rid, a.integrante_id, a.estado, texto(a.motivo)))
     ]);
@@ -596,7 +600,7 @@ async function atender(request, env, avisar) {
     if (!previo) {
       const presentes = lista.filter((a) => a.estado === 'presente').length;
       avisar({ aEquipo: true, autor: u.id, usuarios: [casa.encargado_id], direcciones: [env.CORREO_AVISOS || BUZON], vista: 'reportes', asunto: `Reporte recibido: ${casa.nombre}`,
-        lineas: [`${u.nombre} envió el reporte del ${b.fecha}.`, `Presentes: ${presentes} de ${lista.length}. Visitas: ${visitas}.`] });
+        lineas: [`${u.nombre} envió el reporte del ${b.fecha}.`, `Presentes: ${presentes} de ${lista.length}. Visitas: ${visitas}.`, ...(meta === null ? [] : [meta ? 'Se llegó a la meta de Corbán.' : 'No se llegó a la meta de Corbán.'])] });
     }
     return json({ ok: true });
   }

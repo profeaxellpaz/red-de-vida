@@ -1,5 +1,11 @@
 # Red de Vida — Historial de versiones
 
+## 2.5 (16 de diciembre de 2026)
+
+- Reporte semanal: casilla para indicar si la casa llegó a la meta de Corbán. Aparece en el mensaje de WhatsApp, el PDF, el historial, el aviso por correo y el respaldo.
+- Colaboradores: botón para compartir la lista por WhatsApp.
+- Inicio y Colaboradores: las estadísticas se actualizan solas.
+
 ## 2.3 — 12 de diciembre de 2026
 
 - Listas más cortas: se ven las primeras y «Ver todas» muestra el resto. Lo urgente queda siempre a la vista.
