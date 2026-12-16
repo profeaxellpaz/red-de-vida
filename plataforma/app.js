@@ -283,22 +283,47 @@
   }
   setInterval(revisarAvisos, 60000);
 
-  let turno = 0;
-  async function pintar() {
+  let turno = 0, pintando = 0, pintado = '';
+  // callado: actualización automática. Solo redibuja si los datos cambiaron y sin mover a la persona de donde está.
+  async function pintar(callado = false) {
     if (!yo || !$('#vista')) return;
     const v = vistaActual(), mio = ++turno;
-    if (v !== 'avisos') revisarAvisos();
-    $$('.lateral nav a, .mas-lista a, .campana').forEach((a) => a.classList.toggle('activo', a.hash === '#' + v));
-    abrirMas(false);
-    $('#mas')?.classList.toggle('activo', !!$('.lateral nav a.extra.activo'));
+    if (!callado) {
+      if (v !== 'avisos') revisarAvisos();
+      $$('.lateral nav a, .mas-lista a, .campana').forEach((a) => a.classList.toggle('activo', a.hash === '#' + v));
+      abrirMas(false);
+      $('#mas')?.classList.toggle('activo', !!$('.lateral nav a.extra.activo'));
+    }
+    pintando++;
     try {
       const [html, enlazar] = await PINTORES[v]();
       if (mio !== turno || !$('#vista')) return;
-      $('#vista').innerHTML = html;
+      if (callado && (html === pintado || ocupada())) return;
+      const abierto = callado && $('#vista details.estadisticas')?.open, y = scrollY;
+      $('#vista').innerHTML = pintado = html;
       enlazar?.($('#vista'));
       plegar($('#vista'));
-    } catch (e) { if ($('#vista')) $('#vista').innerHTML = vacio(e.message); }
+      if (callado) {
+        const d = $('#vista details.estadisticas');
+        if (d) d.open = abierto;
+        scrollTo(0, y);
+      }
+    } catch (e) { if (!callado && $('#vista')) { pintado = ''; $('#vista').innerHTML = vacio(e.message); } }
+    finally { pintando--; }
   }
+
+  // Las estadísticas se ponen al día solas: cada 30 segundos y al volver a la app
+  const ocupada = () => !$('#modal').hidden || !!$('#vista details.ficha[open]')
+    || !!document.activeElement?.matches('#vista input, #vista textarea, #vista select') || !!String(getSelection());
+  function actualizarSolo() {
+    if (!yo || yo.debeCambiar || !yo.terminos || !$('#vista') || document.hidden || pintando || ocupada()) return;
+    const v = vistaActual();
+    if (v === 'inicio' || (v === 'colaboradores' && !eventoAbierto)) pintar(true);
+  }
+  setInterval(actualizarSolo, 30000);
+  addEventListener('visibilitychange', actualizarSolo);
+  addEventListener('focus', actualizarSolo);
+  addEventListener('online', actualizarSolo);
 
   // Buscador: filtra lo que ya está en pantalla, sin distinguir tildes ni mayúsculas
   const llano = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
