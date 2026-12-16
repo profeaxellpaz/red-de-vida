@@ -37,6 +37,8 @@ input[type=checkbox] { width: auto; margin-right: 8px; }
 .meta label { flex: 1 1 140px; display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px; font-size: .9rem; color: var(--texto); background: var(--campo); border: 1px solid var(--linea); border-radius: 12px; cursor: pointer; }
 .meta label:has(:checked) { border-color: var(--verde); }
 .meta input { width: 20px; height: 20px; margin: 0; accent-color: var(--verde); }
+.ver-registro { margin-top: 12px; }
+#hoja .ver-registro { display: none; }
 input[readonly] { opacity: .6; border-style: dashed; cursor: not-allowed; }
 
 .acceso { min-height: 100dvh; display: grid; place-items: center; padding: 20px;

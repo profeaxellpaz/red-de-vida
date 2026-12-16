@@ -1,5 +1,9 @@
 # Red de Vida — Historial de versiones
 
+## 2.6 (16 de diciembre de 2026)
+
+- Inicio: la gráfica de registros de casa muestra cada cuatrimestre con su nombre. Desde 45 días antes del cierre aparece también el siguiente, con un botón para abrirlo en Registro.
+
 ## 2.5 (16 de diciembre de 2026)
 
 - Reporte semanal: casilla para indicar si la casa llegó a la meta de Corbán. Aparece en el mensaje de WhatsApp, el PDF, el historial, el aviso por correo y el respaldo.

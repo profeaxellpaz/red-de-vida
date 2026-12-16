@@ -13,7 +13,7 @@
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', guias: 'Reunión de Guías y Encargados', colaboradores: 'Reunión de Colaboradores', pesca: 'Tirar las Redes', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
-  const PIE = '<footer class="version">Red de Vida · Versión 2.5 · Iglesia Casa de Comunión</footer>';
+  const PIE = '<footer class="version">Red de Vida · Versión 2.6 · Iglesia Casa de Comunión</footer>';
   // Preferencias de este dispositivo: tema y menú lateral
   // Las preferencias de pantalla solo se guardan si la persona aceptó las cookies (ver /legal.js)
   const OPCIONALES = ['tema', 'menu', 'calendario'];
@@ -571,7 +571,7 @@
       <span class="pista"><i style="height:${n * 100 / max}%"></i></span><span>${esc(t)}</span></div>`).join('')}</div>`;
   };
 
-  function estadisticas(personas, reportes, registros) {
+  function estadisticas(personas, reportes, periodos) {
     const desde = rangoStats === 'cuatri' ? inicioCuatri() : '';
     const gente = personas.filter((p) => p.fecha_ingreso >= desde);
     const vencida = (p) => p.creado && Date.now() > p.creado + 48 * 36e5;
@@ -594,7 +594,7 @@
     const semanas = [7, 6, 5, 4, 3, 2, 1, 0].map((k) => { const hasta = mas(iso(), -7 * k), inicio = mas(hasta, -6);
       const filas = reportes.filter((r) => r.fecha >= inicio && r.fecha <= hasta);
       return [desdeIso(inicio).toLocaleDateString('es-CR', { day: 'numeric', month: 'numeric' }), filas.reduce((s, r) => s + (r.presentes || 0), 0)]; });
-    const estados = [['Recibido', registros.filter((r) => r.fecha_recibido).length, 'bien'],
+    const estados = (registros) => [['Recibido', registros.filter((r) => r.fecha_recibido).length, 'bien'],
       ['Entregado', registros.filter((r) => r.fecha_entrega && !r.fecha_recibido && !r.incompleto).length, ''],
       ['Incompleto', registros.filter((r) => r.incompleto && !r.fecha_recibido).length, 'alerta'],
       ['Pendiente', registros.filter((r) => !r.fecha_entrega).length, 'mal']];
@@ -621,7 +621,8 @@
           ['Integradas a una casa', enCasa], ['En Escuela de Formación', enEscuela, 'bien']], gente.length))}
         ${caja('Personas nuevas por mes', columnas(meses))}
         ${caja('Asistencia por semana (presentes)', columnas(semanas))}
-        ${caja('Registro de casas, cuatrimestre actual', barras(estados))}
+        ${periodos.map((p) => caja(`Registro de casas · ${NOMBRES_CUATRI[p.n]} ${p.anio}`, barras(estados(p.filas))
+          + `<button type="button" class="boton chico ver-registro" data-periodo="${p.anio}|${p.n}">Ver en Registro</button>`)).join('')}
       </div>
       <section class="tarjeta tabla"><h3>Seguimiento por guía</h3>${guias.size ? `<table><thead><tr><th>Guía</th><th>Personas</th><th>Con seguimiento</th><th>Sin seguimiento</th><th>Integradas</th></tr></thead><tbody data-corta="6" data-lista="guias">
         ${[...guias.values()].sort((a, b) => b.sin - a.sin || b.total - a.total).map((g) => `<tr><td>${esc(g.nombre)}</td><td>${g.total}</td><td>${g.con}</td><td>${g.sin}</td><td>${g.integradas}</td></tr>`).join('')}</tbody></table>`
@@ -842,8 +843,14 @@
       const cifra = (n, t) => `<div class="tarjeta"><div class="cifra color">${n}</div><div class="suave">${t}</div></div>`;
       const resumen = veTodo();
       const n = Math.floor(new Date().getMonth() / 4);
-      const registros = resumen ? await api(`registros?anio=${new Date().getFullYear()}&cuatri=${n}`) : [];
-      const panel = resumen ? estadisticas(personas, reportes, registros) : '';
+      // El cuatrimestre en curso y, desde 45 días antes de que termine, también el siguiente (el que ya abre Registro)
+      const anio = new Date().getFullYear(), actual = anio * 3 + n;
+      const cerca = new Date(anio, n * 4 + 4, 1) - new Date() < 45 * 864e5;
+      const periodos = resumen ? await Promise.all((cerca ? [actual, actual + 1] : [actual]).map(async (t) => {
+        const p = { anio: Math.floor(t / 3), n: t % 3 };
+        return { ...p, filas: await api(`registros?anio=${p.anio}&cuatri=${p.n}`) };
+      })) : [];
+      const panel = resumen ? estadisticas(personas, reportes, periodos) : '';
       return [`${cabeza('Hola, <span class="color">' + esc(yo.nombre.split(' ')[0]) + '</span>', resumen
         ? `<button class="boton" data-rango="cuatri" aria-pressed="${rangoStats === 'cuatri'}">Este cuatrimestre</button>
           <button class="boton" data-rango="todo" aria-pressed="${rangoStats === 'todo'}">Todo</button>
@@ -866,6 +873,7 @@
         alClic(c, 'reportar', (id) => { casaElegida = id; fechaElegida = iso(); location.hash = 'reportes'; });
         alClic(c, 'rango', (r) => { rangoStats = r; return pintar(); });
         alClic(c, 'respaldo', descargarRespaldo);
+        alClic(c, 'periodo', (v) => { const [anio, n] = v.split('|').map(Number); periodo = { anio, n }; location.hash = 'registro'; });
         alClic(c, 'imprimir', () => {
           $('#hoja').innerHTML = `<div class="vertical informe"><h1>ESTADÍSTICAS DE RED DE VIDA</h1>
             <p>${rangoStats === 'cuatri' ? `${NOMBRES_CUATRI[n]} ${new Date().getFullYear()}` : 'Todo el historial'} · generado el ${fecha(iso())}</p>${panel}</div>`;
