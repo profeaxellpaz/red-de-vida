@@ -712,6 +712,15 @@
     }];
   }
 
+  // Lista para WhatsApp: activos agrupados por área, sin teléfonos (puede terminar en un grupo)
+  function mensajeColaboradores(activos) {
+    const areas = {};
+    for (const p of activos) (areas[p.ministerio?.trim() || 'Sin área'] ||= []).push(p.nombre.trim());
+    const orden = Object.keys(areas).sort((a, b) => (a === 'Sin área') - (b === 'Sin área') || a.localeCompare(b, 'es'));
+    return [`*Colaboradores · Iglesia Casa de Comunión*`, `${activos.length} ${activos.length === 1 ? 'persona activa' : 'personas activas'} · ${fecha(iso())}`,
+      ...orden.map((a) => `\n*${a}* (${areas[a].length})\n${areas[a].sort((x, y) => x.localeCompare(y, 'es')).map((n) => `• ${n}`).join('\n')}`)].join('\n');
+  }
+
   async function vistaBanco() {
     const gente = await api('colaboradores?desde=' + inicioCuatri());
     const periodoTexto = `${NOMBRES_CUATRI[Math.floor(new Date().getMonth() / 4)]} ${new Date().getFullYear()}`;
@@ -735,7 +744,7 @@
       return form;
     };
     const activos = gente.filter((p) => p.activo);
-    return [`${cabeza('Colaboradores', '<button class="boton" data-imprimir="1">Imprimir resumen</button><button class="boton" data-varios="1">Agregar varios</button><button class="boton lleno" data-nuevo="1">Nuevo colaborador</button>')}${pestanas()}
+    return [`${cabeza('Colaboradores', '<button class="boton whatsapp" data-compartir="1">Compartir por WhatsApp</button><button class="boton" data-imprimir="1">Imprimir resumen</button><button class="boton" data-varios="1">Agregar varios</button><button class="boton lleno" data-nuevo="1">Nuevo colaborador</button>')}${pestanas()}
       <p class="suave" style="margin-bottom:12px">${activos.length} activos. La asistencia se cuenta de ${periodoTexto}.</p>
       ${gente.length ? buscador('banco', 'Buscar por nombre, teléfono o área') : ''}
       <div class="filas columnas2" data-corta="12" data-lista="banco">${[...gente].sort((a, b) => !!b.activo - !!a.activo).map((p) => ficha(
@@ -754,6 +763,10 @@
         const p = gente.find((x) => x.id === id);
         if (!confirm(`¿Eliminar a ${p.nombre}? Se borra también toda su asistencia y no se puede deshacer. Si solo dejó de colaborar, use Editar y marque "Ya no colabora".`)) return;
         await api('colaboradores/' + id, 'DELETE'); aviso('Colaborador eliminado'); await pintar();
+      });
+      alClic(el, 'compartir', () => {
+        if (!activos.length) return aviso('No hay colaboradores activos para compartir.');
+        open('https://wa.me/?text=' + encodeURIComponent(mensajeColaboradores(activos)), '_blank', 'noopener');
       });
       alClic(el, 'imprimir', () => imprimirResumen(activos, periodoTexto));
     }];
