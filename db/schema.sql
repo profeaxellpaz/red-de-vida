@@ -69,3 +69,5 @@ CREATE INDEX IF NOT EXISTS mensajes_para ON mensajes (para_id, creado);
 CREATE INDEX IF NOT EXISTS mensajes_de ON mensajes (de_id, creado);
 CREATE TABLE IF NOT EXISTS avisos_generales (id TEXT PRIMARY KEY, autor_id TEXT NOT NULL, titulo TEXT NOT NULL, texto TEXT NOT NULL, creado INTEGER NOT NULL, vence INTEGER, activo INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS avisos_vistos (aviso_id TEXT NOT NULL, usuario_id TEXT NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (aviso_id, usuario_id));
+ALTER TABLE mensajes ADD COLUMN formato INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE avisos_generales ADD COLUMN formato INTEGER NOT NULL DEFAULT 0;

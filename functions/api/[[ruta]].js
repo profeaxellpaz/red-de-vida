@@ -21,7 +21,8 @@ const prepararTabla = async (db) => {
   await db.prepare('CREATE TABLE IF NOT EXISTS avisos_vistos (aviso_id TEXT NOT NULL, usuario_id TEXT NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (aviso_id, usuario_id))').run();
   // Si la columna ya existe, D1 responde con error y se sigue
   for (const columna of ['reportes ADD COLUMN meta INTEGER', 'integrantes ADD COLUMN sexo TEXT', 'integrantes ADD COLUMN edad TEXT', 'integrantes ADD COLUMN codigo TEXT',
-    'integrantes ADD COLUMN codigo_por TEXT', 'censo ADD COLUMN edad TEXT', 'censo ADD COLUMN codigo TEXT', 'censo ADD COLUMN codigo_por TEXT']) {
+    'integrantes ADD COLUMN codigo_por TEXT', 'censo ADD COLUMN edad TEXT', 'censo ADD COLUMN codigo TEXT', 'censo ADD COLUMN codigo_por TEXT',
+    'mensajes ADD COLUMN formato INTEGER NOT NULL DEFAULT 0', 'avisos_generales ADD COLUMN formato INTEGER NOT NULL DEFAULT 0']) {
     await db.prepare('ALTER TABLE ' + columna).run().catch((e) => { if (!/duplicate column/i.test(String(e))) throw e; });
   }
   // Ya no se guarda el año de nacimiento, solo un rango de edad aproximada: lo que se había anotado se convierte y se borra
@@ -53,6 +54,214 @@ const codigoValido = (v) => { const c = texto(v, 2); exigir(!c || CODIGOS.includ
 const datosCenso = (x) => ({ sexo: sexoValido(x?.sexo), edad: edadValida(x?.edad) });
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+
+// ---------- Texto con formato (mensajes y avisos) ----------
+// El HTML recibido nunca se guarda tal cual: se lee pieza por pieza y se vuelve a escribir desde cero solo con lo
+// permitido. Todo texto y atributo sale escapado, así que lo que no se reconozca queda como letra, nunca como código.
+const HTML_MAX = 20000, HTML_RECIBIDO_MAX = 200000, NIVELES_MAX = 20;
+const EN_LINEA = new Set(['span', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'a']);
+const DE_BLOQUE = new Set(['p', 'div', 'ul', 'ol', 'li', 'h2', 'h3', 'blockquote']);
+const CON_ESTILO = new Set(['p', 'div', 'span', 'li', 'h2', 'h3', 'blockquote']);
+// Se eliminan con su contenido. En las primeras el navegador no lee etiquetas por dentro: terminan en su propio cierre
+const SOLO_TEXTO = new Set(['script', 'style', 'iframe', 'textarea', 'title', 'xmp', 'noembed', 'noframes', 'noscript', 'plaintext']);
+const CON_CONTENIDO = new Set(['svg', 'math', 'object', 'applet', 'form', 'select', 'button', 'template', 'audio', 'video', 'canvas', 'frameset', 'dialog', 'map']);
+const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', Tab: '\t', NewLine: '\n', colon: ':', sol: '/', lpar: '(', rpar: ')', commat: '@', num: '#',
+  aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', uuml: 'ü', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', Uuml: 'Ü',
+  iexcl: '¡', iquest: '¿', laquo: '«', raquo: '»', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', ndash: '–', mdash: '—', hellip: '…', bull: '•', middot: '·', deg: '°', copy: '©', reg: '®', euro: '€' };
+const sinControles = (v) => v.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ufffe\uffff]/g, '').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '\ufffd');
+const decodificar = (v, enAtributo) => sinControles(v.replace(/&(?:#[xX]([0-9a-fA-F]+)|#([0-9]+)|([a-zA-Z]+));?/g, (todo, hexa, dec, nombre, pos) => {
+  if (nombre) {
+    if (todo.endsWith(';')) return Object.hasOwn(ENTIDADES, nombre) ? ENTIDADES[nombre] : todo;
+    // Sin punto y coma solo valen las antiguas; en un enlace, "&lt=2" es un parámetro
+    const corta = nombre.match(/^(?:amp|lt|gt|quot|nbsp)/)?.[0];
+    if (!corta || (enAtributo && (corta !== nombre || v[pos + todo.length] === '=' || /\d/.test(v[pos + todo.length] || '')))) return todo;
+    return ENTIDADES[corta] + nombre.slice(corta.length);
+  }
+  const n = parseInt(hexa || dec, hexa ? 16 : 10);
+  return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : '\ufffd';
+}));
+const escapar = (v) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const colorHex = (v) => {
+  if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(v)) return v;
+  // Los navegadores reescriben #rrggbb como rgb(r, g, b): se convierte de vuelta
+  const p = v.match(/^rgb\( ?(\d{1,3}) ?, ?(\d{1,3}) ?, ?(\d{1,3}) ?\)$/)?.slice(1).map(Number);
+  return p && p.every((n) => n <= 255) ? '#' + p.map((n) => n.toString(16).padStart(2, '0')).join('') : null;
+};
+const unoDe = (...lista) => (v) => (lista.includes(v) ? v : null);
+const ESTILOS = {
+  'text-align': unoDe('left', 'center', 'right', 'justify'),
+  'font-size': unoDe('12px', '14px', '16px', '18px', '20px', '24px', '28px', '32px', '36px'),
+  color: colorHex,
+  'font-weight': unoDe('bold', 'normal'),
+  'font-style': unoDe('italic', 'normal'),
+  'text-decoration': unoDe('underline', 'line-through', 'none', 'underline line-through', 'line-through underline')
+};
+const estiloLimpio = (v) => {
+  const listo = {};
+  for (const parte of v.split(';')) {
+    const corte = parte.indexOf(':');
+    if (corte < 0) continue;
+    const dado = parte.slice(0, corte).trim().toLowerCase(), nombre = dado === 'text-decoration-line' ? 'text-decoration' : dado;
+    const valor = Object.hasOwn(ESTILOS, nombre) && ESTILOS[nombre](parte.slice(corte + 1).trim().toLowerCase().replace(/\s+/g, ' '));
+    if (valor) listo[nombre] = valor;
+  }
+  return Object.keys(ESTILOS).filter((k) => listo[k]).map((k) => k + ':' + listo[k]).join(';');
+};
+const enlaceLimpio = (v) => {
+  const dir = v.replace(/[\t\n]/g, '').trim();
+  if (dir.length > 2000 || !/^(?:https?|mailto|tel):/i.test(dir)) return null;
+  try {
+    const url = new URL(dir);
+    return ['http:', 'https:', 'mailto:', 'tel:'].includes(url.protocol) && url.href.length <= 2000 ? url.href : null;
+  } catch { return null; }
+};
+// Lee una etiqueta que empieza en s[i] === '<' (ya se sabe que sigue una letra o "/letra"). null si nunca termina
+const leerEtiqueta = (s, i) => {
+  const cierre = s[i + 1] === '/', espacio = (c) => c === ' ' || c === '\n' || c === '\t' || c === '\f';
+  let j = i + (cierre ? 2 : 1), ini = j;
+  while (j < s.length && !espacio(s[j]) && s[j] !== '/' && s[j] !== '>') j++;
+  const nombre = s.slice(ini, j).toLowerCase(), atributos = new Map();
+  let vacia = false;
+  while (j < s.length) {
+    if (espacio(s[j])) { j++; continue; }
+    if (s[j] === '>') return { nombre, cierre, atributos, vacia, fin: j + 1 };
+    if (s[j] === '/') { vacia = s[j + 1] === '>'; j++; continue; }
+    ini = j++; // un "=" al inicio forma parte del nombre, como en el navegador
+    while (j < s.length && !espacio(s[j]) && s[j] !== '/' && s[j] !== '>' && s[j] !== '=') j++;
+    const atributo = s.slice(ini, j).toLowerCase();
+    let valor = '';
+    while (j < s.length && espacio(s[j])) j++;
+    if (s[j] === '=') {
+      j++;
+      while (j < s.length && espacio(s[j])) j++;
+      if (s[j] === '"' || s[j] === "'") {
+        const fin = s.indexOf(s[j], j + 1);
+        if (fin < 0) return null;
+        valor = s.slice(j + 1, fin); j = fin + 1;
+      } else {
+        ini = j;
+        while (j < s.length && !espacio(s[j]) && s[j] !== '>') j++;
+        valor = s.slice(ini, j);
+      }
+    }
+    if (!atributos.has(atributo)) atributos.set(atributo, valor);
+  }
+  return null;
+};
+// Devuelve { html, visible, excede }. Limpiar dos veces da el mismo resultado.
+export function sanearHtml(entrada) {
+  const s = sinControles(String(entrada ?? '').slice(0, HTML_RECIBIDO_MAX).replace(/\r\n?/g, '\n').replace(/\f/g, ' '));
+  const pila = []; // { nombre, abre, escrita }; abre === '' es una etiqueta sin efecto (span sin estilo, enlace no permitido)
+  const sobrantes = {}; // etiquetas que pasaron del tope de niveles, para emparejar sus cierres
+  let html = '', visible = '', i = 0;
+  // Las etiquetas en línea se escriben hasta que tienen contenido: así no quedan vacías
+  const escribirPila = () => { for (const e of pila) if (!e.escrita) { html += e.abre; e.escrita = true; } };
+  const cerrarDesde = (n) => {
+    const quitadas = pila.splice(n);
+    for (const e of [...quitadas].reverse()) if (e.escrita && e.abre) html += '</' + e.nombre + '>';
+    // Negrita, color, etc. siguen vigentes después de cerrar lo que las contenía
+    for (const e of quitadas.slice(1)) if (EN_LINEA.has(e.nombre)) pila.push({ ...e, escrita: false });
+  };
+  // Posición de la más cercana con ese nombre; se detiene en la primera que cumpla "tope"
+  const buscar = (nombres, tope = () => false) => {
+    for (let k = pila.length - 1; k >= 0; k--) {
+      if (nombres.includes(pila[k].nombre)) return k;
+      if (tope(pila[k].nombre)) return -1;
+    }
+    return -1;
+  };
+  const esBloque = (n) => DE_BLOQUE.has(n);
+  const cerrarSi = (k) => { if (k >= 0) cerrarDesde(k); };
+  const agregar = (t) => {
+    if (!t) return;
+    escribirPila(); html += escapar(t); visible += t;
+  };
+  while (i < s.length && html.length <= HTML_MAX) {
+    const menor = s.indexOf('<', i);
+    if (menor !== i) {
+      agregar(decodificar(s.slice(i, menor < 0 ? s.length : menor)));
+      if (menor < 0) break;
+      i = menor;
+    }
+    if (s.startsWith('<!--', i)) {
+      // "<!-->" y "<!--->" son comentarios completos
+      const corto = s.startsWith('>', i + 4) ? i + 5 : s.startsWith('->', i + 4) ? i + 6 : 0;
+      if (corto) { i = corto; continue; }
+      const fin = /--!?>/g; fin.lastIndex = i + 4;
+      if (!fin.exec(s)) break;
+      i = fin.lastIndex; continue;
+    }
+    if (s.startsWith('<![CDATA[', i)) {
+      const fin = s.indexOf(']]>', i);
+      if (fin < 0) break;
+      i = fin + 3; continue;
+    }
+    if (!/[a-zA-Z]/.test(s[s[i + 1] === '/' ? i + 2 : i + 1] || '')) {
+      if (!['!', '?', '/'].includes(s[i + 1])) { agregar('<'); i++; continue; }
+      const fin = s.indexOf('>', i); // doctype, <?xml ...>, </ >
+      if (fin < 0) break;
+      i = fin + 1; continue;
+    }
+    const e = leerEtiqueta(s, i);
+    if (!e) break;
+    i = e.fin;
+    const { nombre } = e;
+    if (!e.cierre && SOLO_TEXTO.has(nombre)) {
+      const fin = new RegExp('</' + nombre + '(?=[\\s/>])', 'gi'); fin.lastIndex = i;
+      const hallado = nombre !== 'plaintext' && fin.exec(s), cierre = hallado && leerEtiqueta(s, hallado.index);
+      if (!cierre) break;
+      i = cierre.fin; continue;
+    }
+    if (!e.cierre && CON_CONTENIDO.has(nombre)) {
+      let nivel = e.vacia && (nombre === 'svg' || nombre === 'math') ? 0 : 1;
+      const otra = new RegExp('</?' + nombre + '(?=[\\s/>])', 'gi');
+      while (nivel) {
+        otra.lastIndex = i;
+        const hallada = otra.exec(s), dentro = hallada && leerEtiqueta(s, hallada.index);
+        if (!dentro) break;
+        nivel += dentro.cierre ? -1 : 1; i = dentro.fin;
+      }
+      if (nivel) break;
+      continue;
+    }
+    if (nombre === 'br') { escribirPila(); html += '<br>'; continue; }
+    const enLinea = EN_LINEA.has(nombre);
+    if (!enLinea && !esBloque(nombre)) continue;
+    if (e.cierre) {
+      if (sobrantes[nombre]) { sobrantes[nombre]--; continue; }
+      cerrarSi(buscar([nombre], enLinea ? esBloque : undefined));
+      continue;
+    }
+    // Lo que el navegador cerraría solo se cierra aquí, para que lea exactamente lo que se guardó
+    if (!enLinea) cerrarSi(buscar(['p']));
+    if (nombre === 'a') cerrarSi(buscar(['a']));
+    if (nombre === 'li') cerrarSi(buscar(['li'], (n) => n === 'ul' || n === 'ol'));
+    if (nombre === 'h2' || nombre === 'h3') cerrarSi(buscar(['h2', 'h3'], esBloque));
+    let abre = '<' + nombre + '>';
+    if (nombre === 'a') {
+      const href = enlaceLimpio(decodificar(e.atributos.get('href') || '', true));
+      abre = href ? '<a href="' + escapar(href) + '" target="_blank" rel="noopener noreferrer">' : '';
+    } else if (CON_ESTILO.has(nombre)) {
+      const estilo = estiloLimpio(decodificar(e.atributos.get('style') || '', true));
+      if (estilo) abre = '<' + nombre + ' style="' + escapar(estilo) + '">';
+      else if (nombre === 'span') abre = '';
+    }
+    if (pila.length >= 100 || (abre && pila.filter((x) => x.abre).length >= NIVELES_MAX)) { sobrantes[nombre] = (sobrantes[nombre] || 0) + 1; continue; }
+    pila.push({ nombre, abre, escrita: false });
+    if (!enLinea) escribirPila();
+  }
+  while (pila.length) { const e = pila.pop(); if (e.escrita && e.abre) html += '</' + e.nombre + '>'; }
+  html = html.trim();
+  return { html, visible: visible.trim(), excede: html.length > HTML_MAX };
+}
+// Texto de un mensaje o aviso: { texto, formato, letras, excede }. "letras" es 0 si no hay nada que leer.
+const cuerpoRecibido = (b) => {
+  if (b.html !== true) { const t = String(b.texto ?? '').trim(); return { texto: t, formato: 0, letras: t.length, excede: false }; }
+  const crudo = typeof b.texto === 'string' ? b.texto : '';
+  exigir(crudo.length <= HTML_RECIBIDO_MAX, 'El texto es demasiado largo o tiene demasiado formato.');
+  const { html, visible, excede } = sanearHtml(crudo);
+  return { texto: html, formato: 1, letras: /[^\s\p{Cf}\p{Cc}\u115f\u1160\u2800\u3164\uffa0]/u.test(visible) ? visible.length : 0, excede };
+};
 
 async function derivar(clave, sal) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveBits']);
@@ -473,7 +682,7 @@ async function atender(request, env, avisar) {
   if (recurso === 'mensajes') {
     const esAdmin = u.rol === 'admin';
     if (m === 'GET' && !id) {
-      const lista = async (propio, otro, oculto) => (await db.prepare(`SELECT m.id, m.asunto, m.texto, m.creado, m.leido, m.${otro} AS usuario_id, x.nombre, x.rol, x.activo
+      const lista = async (propio, otro, oculto) => (await db.prepare(`SELECT m.id, m.asunto, m.texto, m.formato, m.creado, m.leido, m.${otro} AS usuario_id, x.nombre, x.rol, x.activo
         FROM mensajes m LEFT JOIN usuarios x ON x.id = m.${otro} WHERE m.${propio} = ? AND m.${oculto} = 0 ORDER BY m.creado DESC LIMIT 100`).bind(u.id).all()).results
         .map(({ activo, ...x }) => ({ ...x, leido: !!x.leido, puedeEscribirle: !!activo && x.rol !== 'admin' }));
       const { n } = await db.prepare('SELECT COUNT(*) AS n FROM mensajes WHERE para_id = ? AND leido = 0 AND oculto_para = 0').bind(u.id).first();
@@ -482,10 +691,11 @@ async function atender(request, env, avisar) {
     const destinatarios = async () => (await db.prepare(`SELECT id, nombre, rol FROM usuarios WHERE activo = 1 AND id <> ? AND rol <> 'admin' ORDER BY nombre`).bind(u.id).all()).results;
     if (m === 'GET' && id === 'destinatarios') return json(await destinatarios());
     if (m === 'POST' && !id) {
-      const asunto = String(b.asunto ?? '').trim(), cuerpo = String(b.texto ?? '').trim();
-      exigir(asunto && cuerpo, 'Escriba el asunto y el mensaje.');
+      const asunto = String(b.asunto ?? '').trim(), cuerpo = cuerpoRecibido(b);
+      exigir(asunto && cuerpo.letras, 'Escriba el asunto y el mensaje.');
       exigir(asunto.length <= 120, 'El asunto puede tener hasta 120 letras.');
-      exigir(cuerpo.length <= 2000, 'El mensaje puede tener hasta 2000 letras.');
+      exigir(cuerpo.letras <= 2000, 'El mensaje puede tener hasta 2000 letras.');
+      exigir(!cuerpo.excede, 'El mensaje tiene demasiado formato. Quite algunos estilos o divídalo en dos.');
       let para;
       if (b.para === 'todos') {
         exigir(todo, 'Solo el Administrador, el Pastor o la Secretaría pueden escribir a todos.', 403);
@@ -506,9 +716,9 @@ async function atender(request, env, avisar) {
       exigir(n < 30, 'Ya envió 30 mensajes en esta hora. Intente más tarde.', 429);
       await db.batch([
         db.prepare('INSERT INTO envios (clave, fecha) VALUES (?, ?)').bind(origen + uid(), hora),
-        db.prepare(`INSERT INTO mensajes (id, de_id, para_id, asunto, texto, creado)
-          SELECT json_extract(value, '$.id'), ?, json_extract(value, '$.para'), ?, ?, ? FROM json_each(?)`)
-          .bind(u.id, asunto, cuerpo, Date.now(), JSON.stringify(para.map((x) => ({ id: uid(), para: x }))))
+        db.prepare(`INSERT INTO mensajes (id, de_id, para_id, asunto, texto, formato, creado)
+          SELECT json_extract(value, '$.id'), ?, json_extract(value, '$.para'), ?, ?, ?, ? FROM json_each(?)`)
+          .bind(u.id, asunto, cuerpo.texto, cuerpo.formato, Date.now(), JSON.stringify(para.map((x) => ({ id: uid(), para: x }))))
       ]);
       // Ni el correo ni la notificación llevan el asunto o el texto: se leen dentro de la plataforma
       avisar(...para.map((x) => ({ usuarios: [x], vista: 'mensajes', asunto: `${u.nombre} le envió un mensaje`,
@@ -537,14 +747,14 @@ async function atender(request, env, avisar) {
     const conFecha = (x) => ({ ...x, vence: x.vence ? new Date(x.vence - 6 * 36e5 - 1).toISOString().slice(0, 10) : null });
     if (m === 'GET' && !id) {
       // A quien lo escribió no se le muestra
-      return json((await db.prepare(`SELECT a.id, a.titulo, a.texto, a.creado, a.vence, x.nombre AS autor, x.rol AS autor_rol FROM avisos_generales a
+      return json((await db.prepare(`SELECT a.id, a.titulo, a.texto, a.formato, a.creado, a.vence, x.nombre AS autor, x.rol AS autor_rol FROM avisos_generales a
         LEFT JOIN usuarios x ON x.id = a.autor_id WHERE a.activo = 1 AND (a.vence IS NULL OR a.vence > ?2) AND a.autor_id <> ?1
           AND NOT EXISTS (SELECT 1 FROM avisos_vistos v WHERE v.aviso_id = a.id AND v.usuario_id = ?1)
         ORDER BY a.creado DESC LIMIT 50`).bind(u.id, Date.now()).all()).results.map(conFecha));
     }
     if (m === 'GET' && id === 'gestion') {
       exigir(todo, 'Solo el Pastor, la Secretaría o el Administrador.', 403);
-      return json((await db.prepare(`SELECT a.id, a.titulo, a.texto, a.creado, a.vence, a.activo, x.nombre AS autor, x.rol AS autor_rol,
+      return json((await db.prepare(`SELECT a.id, a.titulo, a.texto, a.formato, a.creado, a.vence, a.activo, x.nombre AS autor, x.rol AS autor_rol,
           (SELECT COUNT(*) FROM usuarios y WHERE y.activo = 1 AND y.id <> a.autor_id AND EXISTS (SELECT 1 FROM avisos_vistos v WHERE v.aviso_id = a.id AND v.usuario_id = y.id)) AS enterados,
           (SELECT COUNT(*) FROM usuarios y WHERE y.activo = 1 AND y.id <> a.autor_id AND NOT EXISTS (SELECT 1 FROM avisos_vistos v WHERE v.aviso_id = a.id AND v.usuario_id = y.id)) AS faltan
         FROM avisos_generales a LEFT JOIN usuarios x ON x.id = a.autor_id ORDER BY a.creado DESC LIMIT 50`).all()).results
@@ -552,10 +762,11 @@ async function atender(request, env, avisar) {
     }
     if (m === 'POST' && !id) {
       exigir(todo, 'Solo el Pastor, la Secretaría o el Administrador pueden publicar avisos.', 403);
-      const titulo = String(b.titulo ?? '').trim(), cuerpo = String(b.texto ?? '').trim();
-      exigir(titulo && cuerpo, 'Escriba el título y el aviso.');
+      const titulo = String(b.titulo ?? '').trim(), cuerpo = cuerpoRecibido(b);
+      exigir(titulo && cuerpo.letras, 'Escriba el título y el aviso.');
       exigir(titulo.length <= 100, 'El título puede tener hasta 100 letras.');
-      exigir(cuerpo.length <= 1000, 'El aviso puede tener hasta 1000 letras.');
+      exigir(cuerpo.letras <= 1000, 'El aviso puede tener hasta 1000 letras.');
+      exigir(!cuerpo.excede, 'El aviso tiene demasiado formato. Quite algunos estilos.');
       let vence = null;
       if (b.vence) {
         const dia = esFecha(b.vence) ? Date.parse(b.vence) : NaN;
@@ -563,7 +774,7 @@ async function atender(request, env, avisar) {
         vence = dia + 30 * 36e5; // medianoche siguiente en Costa Rica (UTC-6)
       }
       const nuevo = uid();
-      await db.prepare('INSERT INTO avisos_generales (id, autor_id, titulo, texto, creado, vence) VALUES (?,?,?,?,?,?)').bind(nuevo, u.id, titulo, cuerpo, Date.now(), vence).run();
+      await db.prepare('INSERT INTO avisos_generales (id, autor_id, titulo, texto, formato, creado, vence) VALUES (?,?,?,?,?,?,?)').bind(nuevo, u.id, titulo, cuerpo.texto, cuerpo.formato, Date.now(), vence).run();
       return json({ ok: true, id: nuevo });
     }
     const aviso = id && await db.prepare('SELECT autor_id FROM avisos_generales WHERE id = ?').bind(id).first();

@@ -1,5 +1,12 @@
 # Red de Vida — Historial de versiones
 
+## 2.13 (23 de diciembre de 2026)
+
+- Los mensajes y los avisos admiten formato: negrita, cursiva, subrayado, tachado, alineación (izquierda, centro, derecha, justificado), tamaño y color de letra, títulos, citas, listas y enlaces.
+- El texto con formato se limpia en el servidor antes de guardarse, para que nadie pueda introducir código malicioso.
+- Las pantallas aprovechan mejor el ancho: Mensajes se divide en lista y lectura, los formularios son más anchos y las listas largas se reparten en columnas.
+- En Congregación los selectores de sexo, edad y código ya no se cortan.
+
 ## 2.12 (23 de diciembre de 2026)
 
 - El código 4 ahora dice «Cada cuatro meses» (la persona asiste una vez cada cuatro meses).

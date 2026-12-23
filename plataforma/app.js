@@ -13,7 +13,7 @@
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', guias: 'Reunión de Guías y Encargados', colaboradores: 'Reunión de Colaboradores', pesca: 'Tirar las Redes', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
-  const PIE = '<footer class="version">Red de Vida · Versión 2.12 · Iglesia Casa de Comunión</footer>';
+  const PIE = '<footer class="version">Red de Vida · Versión 2.13 · Iglesia Casa de Comunión</footer>';
   // Preferencias de este dispositivo: tema y menú lateral
   // Las preferencias de pantalla solo se guardan si la persona aceptó las cookies (ver /legal.js)
   const OPCIONALES = ['tema', 'menu', 'calendario'];
@@ -732,7 +732,7 @@
       };
     };
     return [`${cabeza('Colaboradores', '<button class="boton lleno" data-nuevo="1">Pasar asistencia</button>')}${pestanas()}
-      <div class="filas" data-corta="6" data-lista="eventos">${eventos.map((e) => `<div class="fila"><div><b>${esc(e.titulo)}</b><div class="suave">${fecha(e.fecha)} ${esc(e.hora)}</div></div>
+      <div class="filas columnas2" data-corta="6" data-lista="eventos">${eventos.map((e) => `<div class="fila"><div><b>${esc(e.titulo)}</b><div class="suave">${fecha(e.fecha)} ${esc(e.hora)}</div></div>
         ${chips(e)}<button class="boton chico" data-abrir="${e.id}">Abrir</button></div>`).join('') || vacio('Todavía no se ha pasado asistencia.')}</div>`,
     (el) => {
       enlazarPestanas(el);
@@ -989,9 +989,222 @@
 
   // ---------- Mensajes y avisos ----------
   // Se consultan al arrancar, al abrir la vista y tras enviar o leer; sin temporizador para no renovar la sesión por inactividad
-  let buzon = { recibidos: [], enviados: [], sinLeer: 0 }, pestanaMsg = 'recibidos';
+  let buzon = { recibidos: [], enviados: [], sinLeer: 0 }, pestanaMsg = 'recibidos', msgElegido = null;
   const cuandoMsg = (t) => new Date(t).toLocaleString('es-CR', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   const conSaltos = (t) => esc(t).replace(/\n/g, '<br>');
+
+  // ---- Texto con formato: saneador de lista blanca (mismo criterio que el servidor) ----
+  const TAGS_OK = new Set(['P', 'DIV', 'BR', 'SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'UL', 'OL', 'LI', 'H2', 'H3', 'BLOCKQUOTE', 'A']);
+  const TAGS_FUERA = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'SELECT', 'SVG', 'MATH', 'HEAD', 'TITLE']);
+  const TAMANOS = [12, 14, 16, 18, 20, 24, 28, 32, 36];
+  const aHex = (c) => {
+    c = String(c || '').trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(c)) return c;
+    if (/^#[0-9a-f]{3}$/.test(c)) return '#' + [...c.slice(1)].map((x) => x + x).join('');
+    const m = c.match(/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/);
+    return m ? '#' + [m[1], m[2], m[3]].map((x) => Math.min(255, +x).toString(16).padStart(2, '0')).join('') : '';
+  };
+  const estiloLimpio = (n, tam, color) => {
+    const s = n.style || {}, p = [];
+    if (['left', 'center', 'right', 'justify'].includes(s.textAlign)) p.push('text-align:' + s.textAlign);
+    const px = tam || (/^(\d+)px$/.test(s.fontSize || '') ? +RegExp.$1 : 0);
+    if (TAMANOS.includes(px)) p.push('font-size:' + px + 'px');
+    const col = aHex(color || s.color);
+    if (col) p.push('color:' + col);
+    if (/^(bold|[6-9]00)$/.test(s.fontWeight || '')) p.push('font-weight:bold');
+    if (s.fontStyle === 'italic') p.push('font-style:italic');
+    const dec = (s.textDecorationLine || s.textDecoration || '');
+    if (/underline/.test(dec)) p.push('text-decoration:underline');
+    else if (/line-through/.test(dec)) p.push('text-decoration:line-through');
+    return p.join(';');
+  };
+  const enlaceSeguro = (h) => {
+    h = String(h || '').trim();
+    if (/^www\./i.test(h)) h = 'https://' + h;
+    return /^(https?:\/\/|mailto:|tel:)[^\s"<>]+$/i.test(h) ? h : '';
+  };
+  // Devuelve un nodo <div> con el contenido ya depurado
+  function sanearNodo(html, paraVer) {
+    const doc = new DOMParser().parseFromString('<!doctype html><body>' + html, 'text/html');
+    const salida = document.createElement('div');
+    const copiar = (de, a) => {
+      for (const n of de.childNodes) {
+        if (n.nodeType === 3) { a.append(document.createTextNode(n.nodeValue)); continue; }
+        if (n.nodeType !== 1) continue;
+        const t = n.tagName.toUpperCase();
+        if (TAGS_FUERA.has(t)) continue;
+        if (t === 'FONT') {
+          const e = document.createElement('span'), est = estiloLimpio(n, 0, n.getAttribute('color'));
+          if (est) e.setAttribute('style', est);
+          copiar(n, e); a.append(e);
+        } else if (TAGS_OK.has(t)) {
+          const e = document.createElement(t.toLowerCase()), est = t === 'BR' ? '' : estiloLimpio(n);
+          if (est) e.setAttribute('style', est);
+          if (t === 'A') {
+            const h = enlaceSeguro(n.getAttribute('href'));
+            if (!h) { copiar(n, a); continue; }
+            e.setAttribute('href', h);
+            if (paraVer) { e.target = '_blank'; e.rel = 'noopener noreferrer'; }
+          }
+          if (t !== 'BR') copiar(n, e);
+          a.append(e);
+        } else copiar(n, a);
+      }
+    };
+    copiar(doc.body, salida);
+    return salida;
+  }
+  const sanear = (html, paraVer) => sanearNodo(html, paraVer).innerHTML;
+  // Muestra el texto de un mensaje o aviso según su formato (0 = texto plano, 1 = HTML saneado)
+  const textoVisible = (texto, formato) => (Number(formato) === 1 ? sanear(texto, true) : conSaltos(texto));
+  // Texto sin formato (para extractos y citas)
+  const soloTexto = (texto, formato) => {
+    if (Number(formato) !== 1) return String(texto ?? '');
+    const d = sanearNodo(String(texto ?? ''));
+    d.querySelectorAll('br,p,div,li,h2,h3,blockquote').forEach((x) => x.append(' '));
+    return d.textContent.replace(/\s+/g, ' ').trim();
+  };
+
+  // ---- Editor de texto enriquecido ----
+  const ICONO_ALINEAR = (l) => `<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor">${l.map(([x, w], i) => `<rect x="${x}" y="${3 + i * 4.5}" width="${w}" height="2" rx="1"/>`).join('')}</svg>`;
+  const PALETA = ['#e5484d', '#f76b15', '#c98a00', '#2fa36b', '#12a5b3', '#3b82f6', '#8b5cf6', '#e0489a', '#8a8f9e'];
+  const BOTONES_RICO = [
+    ['negrita', 'bold', '<b>N</b>', 'Negrita (Ctrl+B)'], ['cursiva', 'italic', '<i>K</i>', 'Cursiva (Ctrl+I)'],
+    ['subrayado', 'underline', '<u>S</u>', 'Subrayado (Ctrl+U)'], ['tachado', 'strikeThrough', '<s>T</s>', 'Tachado'], '|',
+    ['izquierda', 'justifyLeft', ICONO_ALINEAR([[2, 16], [2, 10], [2, 16], [2, 12]]), 'Alinear a la izquierda'],
+    ['centro', 'justifyCenter', ICONO_ALINEAR([[2, 16], [5, 10], [2, 16], [4, 12]]), 'Centrar'],
+    ['derecha', 'justifyRight', ICONO_ALINEAR([[2, 16], [8, 10], [2, 16], [6, 12]]), 'Alinear a la derecha'],
+    ['justificado', 'justifyFull', ICONO_ALINEAR([[2, 16], [2, 16], [2, 16], [2, 16]]), 'Justificar'], '|',
+    ['tamano'], ['color'], '|',
+    ['titulo', 'h2', 'Título', 'Título grande'], ['subtitulo', 'h3', 'Subtítulo', 'Subtítulo'], ['cita', 'blockquote', '❝', 'Cita'],
+    ['viñetas', 'insertUnorderedList', '• Lista', 'Lista con viñetas'], ['numeros', 'insertOrderedList', '1. Lista', 'Lista numerada'], '|',
+    ['enlace', 'link', '🔗', 'Insertar enlace'], ['deshacer', 'undo', '↶', 'Deshacer'], ['rehacer', 'redo', '↷', 'Rehacer'], ['limpiar', 'limpiar', 'Quitar formato', 'Quitar formato de la selección']
+  ];
+  let idRico = 0;
+  function editorRico({ max = 2000, valorInicial = '', etiqueta = 'Mensaje', ayuda = 'Escriba aquí', alto = '' } = {}) {
+    const id = ++idRico, caja = document.createElement('div');
+    caja.className = 'rico' + (alto ? ' ' + alto : '');
+    caja.innerHTML = `<div class="rico-barra" role="toolbar" aria-label="Formato del texto">${BOTONES_RICO.map((b) => {
+      if (b === '|') return '<span class="rico-sep" aria-hidden="true"></span>';
+      if (b[0] === 'tamano') return `<select class="rico-tam" data-r="tamano" aria-label="Tamaño de letra" title="Tamaño de letra"><option value="">Tamaño</option>${TAMANOS.map((t) => `<option value="${t}">${t} px</option>`).join('')}</select>`;
+      if (b[0] === 'color') return `<span class="rico-color"><button type="button" class="rico-b" data-r="color" aria-label="Color del texto" aria-haspopup="true" aria-expanded="false" title="Color del texto"><b>A</b><i class="rico-muestra"></i></button>
+        <span class="rico-paleta" hidden>${PALETA.map((c) => `<button type="button" class="rico-sw" data-color="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}<label class="rico-otro" title="Otro color">+<input type="color" value="#3b82f6" aria-label="Elegir otro color"></label></span></span>`;
+      return `<button type="button" class="rico-b ${b[1].length > 2 && b[2].length > 3 && !b[2].startsWith('<') ? 'ancho' : ''}" data-r="${b[1]}" aria-label="${esc(b[3])}" title="${esc(b[3])}">${b[2]}</button>`;
+    }).join('')}</div>
+      <div class="rico-area" id="rico${id}" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${esc(etiqueta)}" data-ph="${esc(ayuda)}" spellcheck="true"></div>
+      <div class="suave contador" aria-live="polite">0 / ${max}</div>`;
+    const ed = $('.rico-area', caja), cont = $('.contador', caja), barra = $('.rico-barra', caja), paleta = $('.rico-paleta', caja);
+    if (valorInicial) ed.innerHTML = sanear(valorInicial);
+    let rango = null, tamPend = 0;
+    const dentro = () => { const s = getSelection(); return s.rangeCount && ed.contains(s.anchorNode); };
+    const guardar = () => { if (dentro()) rango = getSelection().getRangeAt(0).cloneRange(); };
+    const restaurar = () => {
+      ed.focus();
+      if (rango) { const s = getSelection(); s.removeAllRanges(); s.addRange(rango); }
+    };
+    const largo = () => ed.textContent.length;
+    // execCommand deja <font>: se cambia por <span style> con los tamaños y colores permitidos
+    const arreglarFuentes = () => {
+      $$('font', ed).forEach((f) => {
+        const sp = document.createElement('span'), est = estiloLimpio(f, f.getAttribute('size') === '7' ? tamPend : 0, f.getAttribute('color'));
+        if (est) sp.setAttribute('style', est);
+        while (f.firstChild) sp.append(f.firstChild);
+        f.replaceWith(sp);
+      });
+    };
+    const ejecutar = (cmd, valor) => { restaurar(); document.execCommand('styleWithCSS', false, false); document.execCommand(cmd, false, valor); arreglarFuentes(); guardar(); estados(); contar(); };
+    function contar() {
+      if (!ed.textContent && !ed.querySelector('li,blockquote,h2,h3')) { if (ed.innerHTML) ed.innerHTML = ''; }
+      const n = largo();
+      cont.textContent = `${n} / ${max}`;
+      cont.classList.toggle('excede', n > max);
+    }
+    function estados() {
+      if (!dentro()) return;
+      for (const b of $$('[data-r]', barra)) {
+        const c = b.dataset.r;
+        let on = false;
+        try {
+          if (['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList', 'justifyLeft', 'justifyCenter', 'justifyRight', 'justifyFull'].includes(c)) on = document.queryCommandState(c);
+          else if (['h2', 'h3', 'blockquote'].includes(c)) { let n = getSelection().anchorNode; while (n && n !== ed) { if (n.nodeType === 1 && n.tagName.toLowerCase() === c) { on = true; break; } n = n.parentNode; } }
+        } catch { /* comando no disponible */ }
+        if (b.matches('button')) b.setAttribute('aria-pressed', on);
+      }
+      let n = getSelection().anchorNode;
+      if (n && n.nodeType === 3) n = n.parentNode;
+      const px = n && ed.contains(n) ? Math.round(parseFloat(getComputedStyle(n).fontSize)) : 0;
+      $('.rico-tam', barra).value = TAMANOS.includes(px) && n !== ed ? String(px) : '';
+    }
+    let visto = false;
+    const alSeleccionar = () => {
+      if (!caja.isConnected) { if (visto) document.removeEventListener('selectionchange', alSeleccionar); return; }
+      visto = true;
+      if (dentro()) { guardar(); estados(); }
+    };
+    document.addEventListener('selectionchange', alSeleccionar);
+    barra.addEventListener('mousedown', (e) => { if (!e.target.closest('select, input')) e.preventDefault(); });
+    barra.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.color) { paleta.hidden = true; $('[data-r=color]', barra).setAttribute('aria-expanded', 'false'); ejecutar('foreColor', b.dataset.color); $('.rico-muestra', barra).style.background = b.dataset.color; return; }
+      const c = b.dataset.r;
+      if (c === 'color') { paleta.hidden = !paleta.hidden; b.setAttribute('aria-expanded', !paleta.hidden); return; }
+      if (['h2', 'h3', 'blockquote'].includes(c)) {
+        const activo = b.getAttribute('aria-pressed') === 'true';
+        return ejecutar('formatBlock', activo ? 'div' : c);
+      }
+      if (c === 'link') {
+        guardar();
+        const url = prompt('Escriba la dirección del enlace (por ejemplo www.ejemplo.com):', 'https://');
+        if (url === null) return;
+        const h = enlaceSeguro(/^[a-z][a-z0-9+.-]*:/i.test(url.trim()) || /^www\./i.test(url.trim()) ? url : 'https://' + url.trim());
+        if (!h) return aviso('Ese enlace no es válido. Use una dirección web, correo o teléfono.');
+        restaurar();
+        if (rango && rango.collapsed) document.execCommand('insertHTML', false, `<a href="${esc(h)}">${esc(h)}</a>`);
+        else document.execCommand('createLink', false, h);
+        arreglarFuentes(); guardar(); contar(); return;
+      }
+      if (c === 'limpiar') {
+        restaurar();
+        document.execCommand('removeFormat'); document.execCommand('unlink');
+        document.execCommand('justifyLeft'); document.execCommand('formatBlock', false, 'div');
+        // Los tamaños que quedan como <span style> se desenvuelven dentro de la selección
+        const s = getSelection();
+        if (s.rangeCount) $$('span[style]', ed).filter((x) => s.getRangeAt(0).intersectsNode(x)).forEach((x) => { while (x.firstChild) x.before(x.firstChild); x.remove(); });
+        guardar(); estados(); contar(); return;
+      }
+      ejecutar(c);
+    });
+    $('[data-r=tamano]', barra).addEventListener('change', (e) => {
+      const t = Number(e.target.value);
+      if (!TAMANOS.includes(t)) return;
+      tamPend = t; ejecutar('fontSize', '7');
+    });
+    $('input[type=color]', barra).addEventListener('change', (e) => {
+      const c = aHex(e.target.value);
+      if (c) { paleta.hidden = true; ejecutar('foreColor', c); $('.rico-muestra', barra).style.background = c; }
+    });
+    ed.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const t = (e.clipboardData || window.clipboardData).getData('text/plain');
+      if (t) document.execCommand('insertText', false, t);
+    });
+    ed.addEventListener('input', () => { arreglarFuentes(); contar(); });
+    ed.addEventListener('keyup', estados);
+    ed.addEventListener('blur', guardar);
+    contar();
+    return {
+      el: caja, area: ed, enfocar: () => ed.focus(),
+      obtener() {
+        const d = sanearNodo(ed.innerHTML);
+        // Quita saltos y bloques vacíos del final
+        const vacioFinal = (n) => n && ((n.nodeType === 3 && !n.nodeValue.trim()) || (n.nodeType === 1 && (n.tagName === 'BR' || (['DIV', 'P'].includes(n.tagName) && !n.textContent.trim() && !n.querySelector('li,img')))));
+        while (vacioFinal(d.lastChild)) d.lastChild.remove();
+        const texto = d.textContent;
+        return { html: texto.trim() ? d.innerHTML : '', texto: texto.trim(), largo: texto.length, excede: texto.length > max || d.innerHTML.length > 20000 };
+      }
+    };
+  }
   const marcarSinLeer = (n) => $$('.insignia-msg').forEach((b) => { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; });
   async function revisarMensajes() {
     if (!yo || yo.debeCambiar || !yo.terminos) return;
@@ -1005,7 +1218,7 @@
       if (!Array.isArray(lista) || !lista.length) { caja.innerHTML = ''; return; }
       caja.innerHTML = lista.map((a) => `<section class="aviso-tarjeta" aria-label="Aviso">
         <div class="suave">📢 Aviso de ${esc(a.autor || 'la iglesia')}${a.autor_rol ? ' · ' + esc(ROLES[a.autor_rol] || a.autor_rol) : ''} · ${cuandoMsg(a.creado)}</div>
-        <h2>${esc(a.titulo)}</h2><p>${conSaltos(a.texto)}</p>
+        <h2>${esc(a.titulo)}</h2><div class="texto-rico">${textoVisible(a.texto, a.formato)}</div>
         <button type="button" class="boton lleno" data-enterado="${esc(a.id)}">Enterado</button></section>`).join('');
       alClic(caja, 'enterado', async (id) => {
         await api(`avisos/${id}/enterado`, 'POST', {});
@@ -1029,14 +1242,14 @@
       const total = (a) => (a.enterados || 0) + (a.faltan || 0);
       cuerpo = `<div class="tarjeta formulario-aviso"><h2>Publicar un aviso</h2>
         <p class="suave">Todas las personas lo verán arriba al entrar a la app, hasta que toquen «Enterado».</p>
-        <label for="av_titulo">Título</label><input id="av_titulo" maxlength="100" autocomplete="off">
-        <label for="av_texto">Texto</label><textarea id="av_texto" rows="4" maxlength="1000"></textarea>
-        <label for="av_vence">Vence (opcional)</label><input id="av_vence" type="date" min="${iso()}">
+        <div class="dos-aviso"><div><label for="av_titulo">Título</label><input id="av_titulo" maxlength="100" autocomplete="off"></div>
+        <div><label for="av_vence">Vence (opcional)</label><input id="av_vence" type="date" min="${iso()}"></div></div>
+        <label>Texto</label><div id="av_editor"></div>
         <div class="acciones"><button type="button" class="boton lleno" data-publicar="1">Publicar aviso</button></div></div>
         <h2 class="subtitulo">Avisos publicados</h2>
-        ${ga.length ? `<div class="filas" data-corta="8" data-lista="avisosg">${ga.map((a) => `<div class="fila aviso-gestion">
+        ${ga.length ? `<div class="filas columnas2" data-corta="8" data-lista="avisosg">${ga.map((a) => `<div class="fila aviso-gestion">
           <div><strong>${esc(a.titulo)}</strong><div class="suave">${esc(a.autor)} · ${cuandoMsg(a.creado)}${/^\d{4}-\d{2}-\d{2}/.test(String(a.vence || '')) ? ' · vence ' + fecha(String(a.vence).slice(0, 10)) : ''}</div>
-          <div class="texto-aviso">${conSaltos(a.texto)}</div></div>
+          <div class="texto-aviso texto-rico">${textoVisible(a.texto, a.formato)}</div></div>
           <span class="chip ${!a.activo || a.vencido ? '' : a.faltan ? 'oro' : 'verde'}">${!a.activo ? 'Retirado' : a.vencido ? 'Vencido' : 'Activo'}</span>
           <span class="chip">${a.enterados || 0} de ${total(a)} enterados${a.faltan ? ` · faltan ${a.faltan}` : ''}</span>
           ${a.activo ? `<button type="button" class="boton chico" data-retirar="${esc(a.id)}">Retirar</button>` : ''}</div>`).join('')}</div>` : vacio('Todavía no ha publicado avisos.')}`;
@@ -1045,17 +1258,38 @@
       cuerpo = l.length ? `<div class="filas" data-corta="12" data-lista="msg-${pestanaMsg}">${l.map((m) => fila(m, pestanaMsg === 'enviados')).join('')}</div>`
         : vacio(pestanaMsg === 'enviados' ? 'Todavía no ha enviado mensajes.' : 'No tiene mensajes.');
     }
+    const conPanel = pestanaMsg !== 'avisos';
+    if (conPanel) cuerpo = `<div class="correo"><div class="lista-msg">${cuerpo}</div><section class="lectura" id="lectura" aria-label="Lectura del mensaje" aria-live="polite"><div class="vacio">Elija un mensaje de la lista para leerlo aquí.</div></section></div>`;
     return [`<div class="mensajes">${cabeza('Mensajes', '<button type="button" class="boton lleno" data-nuevo="1">✉️ Nuevo mensaje</button>')}${pest}${cuerpo}</div>`, (c) => {
-      alClic(c, 'pestana', (p) => { pestanaMsg = p; return pintar(); });
+      const lista = () => (pestanaMsg === 'enviados' ? b.enviados : b.recibidos);
+      const ancho = () => matchMedia('(min-width: 1000px)').matches;
+      const mostrarEn = (m) => {
+        const enviado = pestanaMsg === 'enviados';
+        $$('[data-ver]', c).forEach((f) => f.classList.toggle('elegida', String(f.dataset.ver) === String(m.id)));
+        abrirMensaje(m, enviado, $('#lectura', c), (m2) => {
+          const f = $$('[data-ver]', c).find((x) => String(x.dataset.ver) === String(m2.id));
+          f?.classList.remove('sin-leer'); $('.chip.oro', f || document.createElement('i'))?.remove();
+          const t = $('[data-pestana=recibidos]', c); if (t) t.textContent = 'Recibidos' + (buzon.sinLeer ? ` (${buzon.sinLeer})` : '');
+        });
+      };
+      if (conPanel && ancho() && msgElegido) { const m = lista().find((x) => String(x.id) === String(msgElegido)); if (m) mostrarEn(m); else msgElegido = null; }
+      alClic(c, 'pestana', (p) => { pestanaMsg = p; msgElegido = null; return pintar(); });
       alClic(c, 'nuevo', () => nuevoMensaje());
       alClic(c, 'ver', (id) => {
-        const enviado = pestanaMsg === 'enviados';
-        return abrirMensaje((enviado ? b.enviados : b.recibidos).find((m) => String(m.id) === id), enviado);
+        const m = lista().find((x) => String(x.id) === id);
+        if (!m) return;
+        msgElegido = id;
+        if (ancho()) { mostrarEn(m); $('#lectura', c)?.scrollIntoView?.({ block: 'nearest' }); return; }
+        return abrirMensaje(m, pestanaMsg === 'enviados');
       });
+      const edAviso = $('#av_editor', c) ? editorRico({ max: 1000, etiqueta: 'Texto del aviso', ayuda: 'Escriba el aviso', alto: 'rico-aviso' }) : null;
+      if (edAviso) $('#av_editor', c).replaceWith(edAviso.el);
       alClic(c, 'publicar', async () => {
-        const titulo = $('#av_titulo', c).value.trim(), texto = $('#av_texto', c).value.trim(), vence = $('#av_vence', c).value;
-        if (!titulo || !texto) throw new Error('Escriba el título y el texto del aviso.');
-        await api('avisos', 'POST', vence ? { titulo, texto, vence } : { titulo, texto });
+        const titulo = $('#av_titulo', c).value.trim(), vence = $('#av_vence', c).value, r = edAviso.obtener();
+        if (!titulo || !r.texto) throw new Error('Escriba el título y el texto del aviso.');
+        if (r.excede) throw new Error('El texto del aviso es demasiado largo (máximo 1000 letras).');
+        const texto = r.html;
+        await api('avisos', 'POST', vence ? { titulo, texto, vence, html: true } : { titulo, texto, html: true });
         aviso('Aviso publicado'); await pintar();
       });
       alClic(c, 'retirar', async (id) => {
@@ -1065,27 +1299,34 @@
     }];
   }
 
-  async function abrirMensaje(m, enviado) {
+  // Sin panel: se abre en pantalla completa. Con panel (pantallas anchas): se lee a un lado de la lista, como en el correo.
+  async function abrirMensaje(m, enviado, panel, alLeer) {
     if (!m) return;
-    ventana(m.asunto, `<p class="suave">${enviado ? 'Para' : 'De'}: <b>${esc(m.nombre)}</b> · ${esc(ROLES[m.rol] || m.rol || '')} · ${cuandoMsg(m.creado)}</p>
-      <div class="cuerpo-msg">${conSaltos(m.texto)}</div>`);
-    const acc = $('#modal .acciones');
+    const cabecera = `<p class="suave">${enviado ? 'Para' : 'De'}: <b>${esc(m.nombre)}</b> · ${esc(ROLES[m.rol] || m.rol || '')} · ${cuandoMsg(m.creado)}</p>
+      <div class="cuerpo-msg texto-rico">${textoVisible(m.texto, m.formato)}</div>`;
+    let acc;
+    if (panel) { panel.innerHTML = `<h2 class="lectura-asunto">${esc(m.asunto)}</h2>${cabecera}<div class="acciones"></div>`; acc = $('.acciones', panel); }
+    else { ventana(m.asunto, cabecera); acc = $('#modal .acciones'); }
     const quitar = document.createElement('button');
     quitar.type = 'button'; quitar.className = 'boton'; quitar.textContent = '🗑️ Eliminar';
     quitar.onclick = intentar(async () => {
       if (!confirm('¿Eliminar este mensaje? Solo se borra de su buzón.')) return;
-      await api('mensajes/' + m.id, 'DELETE'); cerrar(); aviso('Mensaje eliminado'); await pintar();
+      await api('mensajes/' + m.id, 'DELETE'); if (!panel) cerrar(); msgElegido = null; aviso('Mensaje eliminado'); await pintar();
     });
     acc.prepend(quitar);
     if (!enviado && m.puedeEscribirle) {
       const resp = document.createElement('button');
       resp.type = 'button'; resp.className = 'boton lleno'; resp.textContent = '↩️ Responder';
-      resp.onclick = () => { cerrar(); nuevoMensaje({ para: m.usuario_id, asunto: /^re:/i.test(m.asunto) ? m.asunto : ('Re: ' + m.asunto).slice(0, 120) }); };
+      resp.onclick = () => {
+        if (!panel) cerrar();
+        const cita = soloTexto(m.texto, m.formato).slice(0, 600);
+        nuevoMensaje({ para: m.usuario_id, asunto: /^re:/i.test(m.asunto) ? m.asunto : ('Re: ' + m.asunto).slice(0, 120), cita: cita ? { nombre: m.nombre, texto: cita } : null });
+      };
       acc.append(resp);
     }
     if (!enviado && !m.leido) {
       m.leido = true;
-      try { await api(`mensajes/${m.id}/leer`, 'POST', {}); await pintar(); } catch { m.leido = false; }
+      try { await api(`mensajes/${m.id}/leer`, 'POST', {}); if (panel) { await revisarMensajes(); alLeer?.(m); } else await pintar(); } catch { m.leido = false; }
     }
   }
 
@@ -1095,14 +1336,13 @@
     const todos = veTodo();
     const m = $('#modal');
     m.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Nuevo mensaje"><h2>Nuevo mensaje</h2><form class="form-msg">
-      <label for="d_buscar">Para</label>
+      <section class="para"><label for="d_buscar">Para</label>
       <input id="d_buscar" type="search" placeholder="Buscar por nombre" autocomplete="off">
       ${todos ? '<label class="destino todos"><input type="checkbox" id="d_todos"><span><b>Todos</b> (todas las personas de la app)</span></label>' : ''}
       <div class="destinos" id="d_lista">${gente.map((g) => `<label class="destino" data-nombre="${esc(llano(g.nombre))}"><input type="checkbox" value="${esc(g.id)}" ${String(g.id) === String(previo.para) ? 'checked' : ''}><span>${esc(g.nombre)} <span class="suave">· ${esc(ROLES[g.rol] || g.rol)}</span></span></label>`).join('') || vacio('No hay a quién escribir.')}</div>
-      <p class="suave" id="d_cuenta"></p>
+      <p class="suave" id="d_cuenta"></p></section>
       <label for="d_asunto">Asunto</label><input id="d_asunto" maxlength="120" required autocomplete="off" value="${esc(previo.asunto || '')}">
-      <label for="d_texto">Mensaje</label><textarea id="d_texto" rows="6" maxlength="2000" required></textarea>
-      <div class="suave contador" id="d_contador">0 / 2000</div>
+      <label id="d_etiqueta">Mensaje</label><div id="d_editor" class="rico-hueco"></div>
       <p class="suave">A cada persona le llegará un correo avisándole que tiene un mensaje.</p>
       <p class="error" role="alert"></p>
       <div class="acciones"><button type="button" class="boton" data-cerrar>Cancelar</button><button class="boton lleno">Enviar</button></div></form></div>`;
@@ -1121,16 +1361,21 @@
       const q = llano(e.target.value).split(/\s+/).filter(Boolean);
       $$('#d_lista .destino', m).forEach((l) => (l.hidden = !q.every((p) => l.dataset.nombre.includes(p))));
     };
-    $('#d_texto', m).oninput = (e) => ($('#d_contador', m).textContent = `${e.target.value.length} / 2000`);
+    const editor = editorRico({ max: 2000, etiqueta: 'Mensaje', ayuda: 'Escriba su mensaje', alto: 'rico-mensaje',
+      valorInicial: previo.cita ? `<p><br></p><blockquote>${esc(previo.cita.nombre)} escribió: ${esc(previo.cita.texto)}</blockquote><p><br></p>` : '' });
+    $('#d_editor', m).replaceWith(editor.el);
     form.onsubmit = async (e) => {
       e.preventDefault();
       const boton = $('.lleno', form), err = $('.error', form);
       err.textContent = '';
       const para = uno?.checked ? 'todos' : cajas.filter((x) => x.checked).map((x) => x.value);
       if (para !== 'todos' && !para.length) { err.textContent = 'Elija a quién enviarlo.'; return; }
+      const cuerpo = editor.obtener();
+      if (!cuerpo.texto) { err.textContent = 'Escriba el mensaje.'; editor.enfocar(); return; }
+      if (cuerpo.excede) { err.textContent = 'El mensaje es demasiado largo (máximo 2000 letras).'; return; }
       boton.disabled = true;
       try {
-        const r = await api('mensajes', 'POST', { para, asunto: $('#d_asunto', m).value.trim(), texto: $('#d_texto', m).value.trim() });
+        const r = await api('mensajes', 'POST', { para, asunto: $('#d_asunto', m).value.trim(), texto: cuerpo.html, html: true });
         cerrar();
         const n = r.enviados ?? (para === 'todos' ? gente.length : para.length);
         aviso(`Mensaje enviado a ${n} persona${n === 1 ? '' : 's'}. Le llegará un correo avisándole.`);
@@ -1138,7 +1383,7 @@
         await revisarMensajes(); await pintar();
       } catch (x) { err.textContent = x.message; boton.disabled = false; }
     };
-    $('#d_asunto', m).focus();
+    if (previo.cita) { editor.enfocar(); getSelection().collapse(editor.area, 0); } else $('#d_asunto', m).focus();
   }
 
   let casaSupervisada = '';
@@ -1151,7 +1396,7 @@
       contar(sinLeer);
       const cuando = (t) => new Date(t).toLocaleString('es-CR', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
       const html = cabeza('Notificaciones', sinLeer ? '<button class="boton" data-leidas="1">Marcar todas como leídas</button>' : '')
-        + (notificaciones.length ? `<div class="filas" data-corta="6" data-lista="avisos">${notificaciones.map((n) => ficha(
+        + (notificaciones.length ? `<div class="filas columnas2" data-corta="6" data-lista="avisos">${notificaciones.map((n) => ficha(
             `data-aviso="${esc(n.id)}"`,
             `<strong>${esc(n.asunto)}</strong><div class="suave">${cuando(n.creado)}</div>`,
             n.leida ? '' : '<span class="chip oro">Nueva</span>',
@@ -1202,14 +1447,14 @@
         <div class="rejilla resumen-inicio">${cifra(activas.length, 'Casas de Comunión')}${cifra(recientes.length, 'Reportes en los últimos 7 días')}
           ${cifra(personas.filter((p) => p.estado === 'seguimiento').length, 'Personas en seguimiento')}</div>
         <h2 style="margin:28px 0 12px">Reportes pendientes</h2>
-        <div class="filas" data-corta="4" data-lista="pendientes">${pendientes.map((c) => `<div class="fila"><div><b>${esc(c.nombre)}</b><div class="suave">${esc(c.guia || 'Sin guía')}</div></div>
+        <div class="filas columnas2" data-corta="4" data-lista="pendientes">${pendientes.map((c) => `<div class="fila"><div><b>${esc(c.nombre)}</b><div class="suave">${esc(c.guia || 'Sin guía')}</div></div>
           ${c.reporta ? `<button class="boton chico lleno" data-reportar="${c.id}">Hacer reporte</button>` : '<span class="chip oro">Pendiente</span>'}</div>`).join('') || vacio('No hay reportes pendientes.')}</div>
         <h2 style="margin:28px 0 12px">No están llegando</h2>
-        <div class="filas" data-corta="4" data-lista="ausentes">${ausentes.map((i) => `<div class="fila"><div><b>${esc(i.nombre)}</b>
+        <div class="filas columnas2" data-corta="4" data-lista="ausentes">${ausentes.map((i) => `<div class="fila"><div><b>${esc(i.nombre)}</b>
           <div class="suave">${esc(i.casa)} · ${i.faltas} reuniones seguidas, desde ${fecha(i.desde)}${i.justificadas ? ` · ${i.justificadas} ${i.justificadas === 1 ? 'justificada' : 'justificadas'}` : ''}</div></div>
           ${contactar(i, 'Le hemos extrañado en la casa de comunión. ¿Cómo está?')}</div>`).join('') || vacio('Nadie ha faltado 3 reuniones seguidas.')}</div>
         <h2 style="margin:28px 0 12px">Seguimientos vencidos</h2>
-        <div class="filas" data-corta="4" data-lista="vencidas">${vencidas.map((p) => `<a class="fila" href="#personas" style="color:inherit;text-decoration:none"><div><b>${esc(p.nombre)}</b>
+        <div class="filas columnas2" data-corta="4" data-lista="vencidas">${vencidas.map((p) => `<a class="fila" href="#personas" style="color:inherit;text-decoration:none"><div><b>${esc(p.nombre)}</b>
           <div class="suave">${esc([p.guia, p.guia2].filter(Boolean).join(' y ') || 'Sin guía')} · ${sinVisita(p) ? 'sin primera visita en 48 horas' : 'venció ' + fecha(p.fecha_limite)}</div></div><span class="chip rojo">Vencido</span></a>`).join('') || vacio('Ningún seguimiento vencido.')}</div>
         ${panel ? `<details class="estadisticas" ${matchMedia('(min-width: 861px)').matches ? 'open' : ''}><summary class="boton">Estadísticas y gráficos</summary>${panel}</details>` : ''}`,
       (c) => {
@@ -1242,7 +1487,7 @@
       const integrantes = async (casa) => {
         const gente = await api(`casas/${casa.id}/integrantes`);
         const form = ventana('Integrantes de ' + casa.nombre,
-          `<div class="filas" style="margin-top:14px" data-corta="6" data-lista="integrantes">${gente.map((i) => `<div class="fila"><div>${esc(i.nombre)}<div class="suave">${esc(i.telefono)}</div></div>
+          `<div class="filas columnas2" style="margin-top:14px" data-corta="6" data-lista="integrantes">${gente.map((i) => `<div class="fila"><div>${esc(i.nombre)}<div class="suave">${esc(i.telefono)}</div></div>
             ${veTodo() ? `<button type="button" class="boton chico" data-quitar="${i.id}">Quitar</button>` : ''}</div>`).join('') || vacio('Sin integrantes todavía.')}</div>`
           + campo('nombre', 'Agregar integrante', '', 'required placeholder="Nombre completo"') + campo('telefono', 'Teléfono', '', 'type="tel"'),
           (d) => api(`casas/${casa.id}/integrantes`, 'POST', d));
@@ -1372,7 +1617,7 @@
           </div>
         </form>
         <h2 style="margin:28px 0 12px">Reportes anteriores</h2>
-        <div class="filas" data-corta="4" data-lista="historial">${historial.map((h) => `<div class="fila"><div><b>${esc(h.casa)}</b><div class="suave">${fecha(h.fecha)}</div></div>
+        <div class="filas columnas2" data-corta="4" data-lista="historial">${historial.map((h) => `<div class="fila"><div><b>${esc(h.casa)}</b><div class="suave">${fecha(h.fecha)}</div></div>
           <span class="chip verde">${h.presentes || 0} presentes</span><span class="chip rojo">${h.ausentes || 0} ausentes</span>
           <span class="chip oro">${h.justificados || 0} justificados</span><span class="chip">${h.visitas} visitas</span><b>${colones(h.ofrenda)}</b>${h.meta == null ? '' : `<span class="chip ${h.meta ? 'verde' : 'rojo'}">${h.meta ? 'Meta cumplida' : 'Meta no cumplida'}</span>`}
           <button class="boton chico" data-abrir="${h.casa_id}|${h.fecha}">Abrir</button></div>`).join('') || vacio('Todavía no hay reportes.')}</div>`,
@@ -1405,7 +1650,7 @@
       const llegada = (s) => new Date(s.creado).toLocaleDateString('es-CR', { day: 'numeric', month: 'short' });
       const porContactar = solicitudes.filter((s) => !s.atendida).length;
       const bandeja = !solicitudes.length ? '' : `<h2 style="margin-bottom:12px">Solicitudes desde la página (${porContactar} por contactar)</h2>
-        <div class="filas" data-corta="0" data-lista="solicitudes">${solicitudes.map((s) => `<div class="fila" ${s.atendida ? '' : 'data-vital'}><div><b>${esc(s.nombre)}</b> ${s.atendida ? '<span class="chip verde">Contactada</span>' : '<span class="chip oro">Por contactar</span>'}
+        <div class="filas columnas2" data-corta="0" data-lista="solicitudes">${solicitudes.map((s) => `<div class="fila" ${s.atendida ? '' : 'data-vital'}><div><b>${esc(s.nombre)}</b> ${s.atendida ? '<span class="chip verde">Contactada</span>' : '<span class="chip oro">Por contactar</span>'}
           <div class="suave">${esc([s.telefono, s.barrio, s.interes, llegada(s)].filter(Boolean).join(' · '))}</div>${s.mensaje ? `<div class="suave">${esc(s.mensaje)}</div>` : ''}</div>
           ${contactar(s, 'Recibimos su solicitud para integrarse a un grupo. ¿Cuándo podemos conversar?')}
           ${s.atendida ? '' : `<button class="boton chico lleno" data-atender="${s.id}">Ya la contacté</button>`}
@@ -1446,7 +1691,7 @@
           (abierta ? `<div class="dos"><div>${lista('tipo', '¿Visita o llamada?', [['visita', 'Visita'], ['llamada', 'Llamada']])}</div>
              <div>${campo('fecha', 'Fecha', iso(), `type="date" max="${iso()}" required`)}</div></div>`
             + area('nota', '¿Qué se hizo y cómo está la persona?') + lista('resultado', 'Resultado', Object.entries(RESULTADOS)) : '')
-          + `<h2 style="margin:24px 0 10px">Reportes anteriores</h2><div class="filas" data-corta="3" data-lista="notas">${anteriores.map((n) => `<div class="fila"><div>${esc(n.nota)}
+          + `<h2 style="margin:24px 0 10px">Reportes anteriores</h2><div class="filas columnas2" data-corta="3" data-lista="notas">${anteriores.map((n) => `<div class="fila"><div>${esc(n.nota)}
             <div class="suave">${fecha(n.fecha)} · ${n.tipo === 'llamada' ? 'Llamada' : n.tipo === 'visita' ? 'Visita' : 'Nota'} · ${esc(n.autor)}${n.resultado ? ' · ' + RESULTADOS[n.resultado] : ''}</div></div></div>`).join('') || vacio('Todavía no hay reportes.')}</div>`,
           abierta ? (d) => api(`personas/${p.id}/notas`, 'POST', d) : null);
       };
