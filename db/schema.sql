@@ -64,3 +64,8 @@ CREATE TABLE IF NOT EXISTS asistencia_colaboradores (evento_id TEXT NOT NULL REF
 CREATE TABLE IF NOT EXISTS aceptaciones (usuario_id TEXT NOT NULL, version TEXT NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (usuario_id, version));
 CREATE TABLE IF NOT EXISTS actividades_ocultas (actividad_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS solicitudes (id TEXT PRIMARY KEY, nombre TEXT NOT NULL, telefono TEXT NOT NULL, barrio TEXT, interes TEXT, mensaje TEXT, creado INTEGER NOT NULL, atendida INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS mensajes (id TEXT PRIMARY KEY, de_id TEXT NOT NULL, para_id TEXT NOT NULL, asunto TEXT NOT NULL, texto TEXT NOT NULL, creado INTEGER NOT NULL, leido INTEGER NOT NULL DEFAULT 0, oculto_de INTEGER NOT NULL DEFAULT 0, oculto_para INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS mensajes_para ON mensajes (para_id, creado);
+CREATE INDEX IF NOT EXISTS mensajes_de ON mensajes (de_id, creado);
+CREATE TABLE IF NOT EXISTS avisos_generales (id TEXT PRIMARY KEY, autor_id TEXT NOT NULL, titulo TEXT NOT NULL, texto TEXT NOT NULL, creado INTEGER NOT NULL, vence INTEGER, activo INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS avisos_vistos (aviso_id TEXT NOT NULL, usuario_id TEXT NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (aviso_id, usuario_id));

@@ -123,7 +123,7 @@ body:has(.modal:not([hidden])) { overflow: hidden; }
   .lateral nav a { padding-block: 6px; }
   .cuenta { padding-top: 8px; }
 }
-.acceso form::after { content: 'Red de Vida · Versión 2.8'; display: block; margin-top: 18px; color: var(--suave); font-size: .78rem; }
+.acceso form::after { content: 'Red de Vida · Versión 2.11'; display: block; margin-top: 18px; color: var(--suave); font-size: .78rem; }
 .version { margin-top: 32px; text-align: center; color: var(--suave); font-size: .78rem; }
 #mas, .velo, .mas-lista { display: none; }
 @media (min-width: 861px) {
@@ -316,3 +316,47 @@ button.fila.elegida { border-color: var(--oro); }
 .censo-fila select, .censo-fila input { width: auto; flex: 0 1 180px; min-width: 0; margin: 0; }
 .censo-fila > div:first-child { flex: 1 1 200px; }
 @media (max-width: 600px) { .censo-fila > div:first-child { flex-basis: 100%; } .censo-fila select, .censo-fila input { flex: 1 1 130px; } }
+
+.censo-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 18px 0 8px; }
+.censo-filtros > * { margin: 0; width: 100%; }
+.censo-acciones { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+@media (min-width: 900px) {
+  .censo-fila { display: grid; grid-template-columns: minmax(130px, 1.2fr) 104px 126px 140px auto; gap: 10px; align-items: center; }
+  .censo-fila select { width: 100%; flex: none; }
+  .censo-fila .chip { white-space: nowrap; }
+  .censo-fila .censo-acciones { grid-column: 1 / -1; }
+}
+
+/* Mensajes y avisos */
+.insignia { position: absolute; top: 50%; right: 12px; translate: 0 -50%; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--rojo);
+  color: #fff; font-size: .72rem; line-height: 20px; text-align: center; }
+.insignia[hidden] { display: none; }
+.lateral nav a, #mas, .mas-lista a { position: relative; }
+@media (max-width: 860px) { .insignia { top: 4px; right: calc(50% - 30px); translate: none; } }
+.mensajes { font-size: 1.05rem; }
+.mensajes .boton { min-height: 48px; font-size: 1rem; }
+.mensajes .boton.chico { min-height: 44px; font-size: .9rem; }
+.mensajes .estados button { min-height: 44px; font-size: .95rem; }
+.fila.msg { width: 100%; min-height: 68px; font: inherit; color: var(--texto); text-align: left; cursor: pointer; }
+.fila.msg.sin-leer { border-left: 5px solid var(--oro); }
+.fila.msg.sin-leer strong { font-weight: 800; }
+.fila.msg:not(.sin-leer) strong { font-weight: 600; }
+.mensajes .fila strong { font-size: 1.05rem; overflow-wrap: anywhere; }
+.cuerpo-msg { margin-top: 16px; padding: 18px; font-size: 1.1rem; line-height: 1.6; background: var(--capa); border: 1px solid var(--linea); border-radius: 18px; overflow-wrap: anywhere; }
+.subtitulo { margin: 28px 0 12px; }
+.formulario-aviso .acciones { margin-top: 16px; }
+.aviso-gestion .texto-aviso { margin-top: 6px; overflow-wrap: anywhere; }
+.destinos { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 2px; }
+.destino { display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 14px; min-height: 52px; font-size: 1rem; color: var(--texto);
+  background: var(--campo); border: 1px solid var(--linea); border-radius: 12px; cursor: pointer; }
+.destino[hidden] { display: none; }
+.destino:has(:checked) { border-color: var(--verde); }
+.destino input { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--verde); }
+.destino.todos { margin-top: 8px; }
+.form-msg textarea { font-size: 1.05rem; }
+.contador { text-align: right; margin-top: 4px; }
+#pendientes:not(:empty) { display: flex; flex-direction: column; gap: 12px; margin-bottom: 22px; }
+.aviso-tarjeta { background: var(--capa); border: 1px solid var(--linea); border-left: 6px solid var(--oro); border-radius: 22px; padding: 20px 22px; }
+.aviso-tarjeta h2 { font-size: 1.4rem; margin: 6px 0 8px; overflow-wrap: anywhere; }
+.aviso-tarjeta p { font-size: 1.1rem; line-height: 1.55; margin-bottom: 14px; overflow-wrap: anywhere; }
+.aviso-tarjeta .boton { min-height: 48px; font-size: 1rem; }

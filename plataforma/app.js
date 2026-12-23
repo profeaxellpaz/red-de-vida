@@ -13,7 +13,7 @@
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', guias: 'Reunión de Guías y Encargados', colaboradores: 'Reunión de Colaboradores', pesca: 'Tirar las Redes', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
-  const PIE = '<footer class="version">Red de Vida · Versión 2.8 · Iglesia Casa de Comunión</footer>';
+  const PIE = '<footer class="version">Red de Vida · Versión 2.11 · Iglesia Casa de Comunión</footer>';
   // Preferencias de este dispositivo: tema y menú lateral
   // Las preferencias de pantalla solo se guardan si la persona aceptó las cookies (ver /legal.js)
   const OPCIONALES = ['tema', 'menu', 'calendario'];
@@ -222,14 +222,14 @@
   // ---------- Vistas ----------
   const VISTAS = {
     inicio: ['🏠', 'Inicio'], casas: ['🏘️', 'Casas'], congregacion: ['⛪', 'Congregación'], registro: ['📋', 'Registro'], reportes: ['📝', 'Reportes'],
-    personas: ['🌱', 'Nuevas'], supervision: ['🔎', 'Supervisión'], cronograma: ['🗓️', 'Cronograma'], colaboradores: ['🙋', 'Colaboradores'], usuarios: ['👥', 'Usuarios'], avisos: ['🔔', 'Notificaciones']
+    mensajes: ['✉️', 'Mensajes'], personas: ['🌱', 'Nuevas'], supervision: ['🔎', 'Supervisión'], cronograma: ['🗓️', 'Cronograma'], colaboradores: ['🙋', 'Colaboradores'], usuarios: ['👥', 'Usuarios'], avisos: ['🔔', 'Notificaciones']
   };
   // Qué secciones ve cada rol. Los permisos sobre los datos los decide el servidor.
   const permitida = (v) => (v === 'usuarios' ? yo.rol === 'admin' : v === 'casas' ? yo.rol !== 'guia' : v === 'supervision' ? veTodo() || yo.rol === 'guia' : v === 'colaboradores' ? veTodo() : true);
   // En el celular la barra de abajo muestra las cuatro de cada rol; las demás quedan en "Más"
   const PRINCIPALES = { guia: ['inicio', 'reportes', 'personas', 'cronograma'], encargado: ['inicio', 'casas', 'reportes', 'personas'],
     gestor: ['inicio', 'colaboradores', 'casas', 'cronograma'], pastor: ['inicio', 'supervision', 'casas', 'personas'], admin: ['inicio', 'casas', 'colaboradores', 'usuarios'] };
-  const enlace = ([k, [i, t]], clase = '') => `<a href="#${k}" class="${clase}"><span aria-hidden="true">${i}</span>${t}</a>`;
+  const enlace = ([k, [i, t]], clase = '') => `<a href="#${k}" class="${clase}"><span aria-hidden="true">${i}</span>${t}${k === 'mensajes' ? '<b class="insignia insignia-msg" hidden aria-label="Mensajes sin leer"></b>' : ''}</a>`;
   const abrirMas = (si) => { $('.lateral').classList.toggle('abierto', si); $('#mas')?.setAttribute('aria-expanded', si); };
   const vistaActual = () => { const v = location.hash.slice(1); return VISTAS[v] && permitida(v) ? v : 'inicio'; };
 
@@ -241,12 +241,12 @@
     $('#app').innerHTML = `<div class="marco"><aside class="lateral">
       <div class="marca"><img src="/logo-icc.svg" alt="">Red de Vida<a class="campana" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a></div>
       <nav aria-label="Secciones">${secciones.map((x) => enlace(x, abajo(x) ? '' : 'extra')).join('')}
-        <button type="button" id="mas" aria-expanded="false" aria-controls="cuenta"><span aria-hidden="true">☰</span>Más</button></nav>
+        <button type="button" id="mas" aria-expanded="false" aria-controls="cuenta"><span aria-hidden="true">☰</span>Más<b class="insignia insignia-msg" hidden></b></button></nav>
       <div class="velo"></div>
       <div class="cuenta" id="cuenta"><div class="mas-lista">${secciones.filter((x) => !abajo(x)).map((x) => enlace(x)).join('')}</div><span>${esc(yo.nombre)}<br><span class="suave">${ROLES[yo.rol]}</span><br></span>
         <button class="boton chico" id="tema"></button><button class="boton chico" id="ocultarMenu">⟨ Ocultar menú</button>
         ${instalada() ? '' : '<button class="boton chico" id="instalar">Instalar app</button>'}<button class="boton chico" id="miClave">Contraseña</button><button class="boton chico" id="problema">Reportar problema</button><button class="boton chico" id="salir">Salir</button></div>
-      </aside><button class="boton mostrar-menu" id="mostrarMenu" aria-label="Mostrar menú" title="Mostrar menú">☰</button><a class="boton campana flotante" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a><main><div id="vista"></div>${PIE}${LEGALES}</main></div>`;
+      </aside><button class="boton mostrar-menu" id="mostrarMenu" aria-label="Mostrar menú" title="Mostrar menú">☰</button><a class="boton campana flotante" href="#avisos" aria-label="Notificaciones" title="Notificaciones">🔔<b hidden></b></a><main><div id="pendientes"></div><div id="vista"></div>${PIE}${LEGALES}</main></div>`;
     aplicarTema(document.documentElement.dataset.tema);
     $('#tema').onclick = () => { const t = document.documentElement.dataset.tema === 'claro' ? 'oscuro' : 'claro'; preferencia('tema', t); aplicarTema(t); };
     $('#ocultarMenu').onclick = () => menuVisible(false);
@@ -273,6 +273,7 @@
       campo('actual', 'Contraseña actual', '', 'type="password" required autocomplete="current-password"')
       + campo('nueva', 'Contraseña nueva', '', 'type="password" required minlength="8" autocomplete="new-password"'),
       (d) => api('clave', 'POST', d));
+    revisarMensajes(); cargarAvisosPendientes();
     await pintar();
   }
 
@@ -800,93 +801,160 @@
     }];
   }
 
-  // ---------- Congregación: cuántos somos ----------
-  // Rangos de edad del censo. El grupo sale del año de nacimiento, así cada persona pasa sola al siguiente
-  const EDAD_NINOS = 12, EDAD_JOVENES = 29;
+  // ---------- Congregación: un solo banco con todas las personas de la iglesia ----------
+  // Edad aproximada por rangos: nunca se guarda la fecha de nacimiento
+  const EDADES = [['0-5', '0 a 5 años'], ['6-11', '6 a 11 años'], ['12-17', '12 a 17 años'], ['18-25', '18 a 25 años'], ['26-59', '26 a 59 años'], ['60+', '60 años o más']];
+  // Códigos que usa la Secretaría para saber cada cuánto asiste la persona
+  const CODIGOS = [['R', 'Asiste regularmente'], ['M', 'Una vez al mes'], ['4', 'Casa cuatro meses'], ['A', 'Una vez al año'], ['P', 'Primera visita'], ['O', 'Otra situación']];
+  const CODIGOS_TEXTO = CODIGOS.map(([k, t]) => [k, `${k} · ${t}`]);
   const GRUPOS = [['ninos', '👧', 'Niños'], ['jovenes', '🧑', 'Jóvenes'], ['mujeres', '👩', 'Mujeres adultas'], ['hombres', '👨', 'Hombres adultos']];
   const grupoDe = (p) => {
-    if (!p.sexo || !p.nacimiento) return null;
-    const edad = new Date().getFullYear() - p.nacimiento;
-    return edad <= EDAD_NINOS ? 'ninos' : edad <= EDAD_JOVENES ? 'jovenes' : p.sexo === 'F' ? 'mujeres' : 'hombres';
+    if (!p.sexo || !p.edad) return null;
+    const i = EDADES.findIndex(([k]) => k === p.edad);
+    return i <= 1 ? 'ninos' : i <= 3 ? 'jovenes' : p.sexo === 'F' ? 'mujeres' : 'hombres';
   };
+  const textoEdad = (k) => EDADES.find(([x]) => x === k)?.[1] || '';
+  const nombreGrupo = (p) => GRUPOS.find(([k]) => k === grupoDe(p))?.[2] || 'Falta completar';
+  const lugarDe = (p) => (p.tipo === 'casa' ? p.casa : 'Solo asiste a la iglesia');
+  let filtrosCenso = { q: '', lugar: '', codigo: '', edad: '' };
+
   function resumenCenso(casas, iglesia) {
     const gente = [...casas, ...iglesia], n = {};
     for (const p of gente) { const g = grupoDe(p) || 'sin'; n[g] = (n[g] || 0) + 1; }
     const cifra = (x, t) => `<div class="tarjeta"><div class="cifra color">${x}</div><div class="suave">${t}</div></div>`;
+    const cuenta = (f) => gente.filter(f).length;
     return `<div class="rejilla cifras censo">${cifra(gente.length, 'Personas en la iglesia')}${GRUPOS.map(([k, i, t]) => cifra(n[k] || 0, i + ' ' + t)).join('')}</div>
       <div class="rejilla cifras censo dos-cifras">${cifra(casas.length, '🏠 Van a una Casa de Comunión')}${cifra(iglesia.length, '⛪ Solo asisten a la iglesia')}</div>
-      ${n.sin ? `<p class="suave">${n.sin === 1 ? 'A 1 persona de las casas le faltan' : `A ${n.sin} personas de las casas les faltan`} el sexo o el año de nacimiento: ya ${n.sin === 1 ? 'cuenta' : 'cuentan'} en el total, pero todavía no en los grupos de edad.</p>` : ''}
-      <p class="suave">Niños: hasta ${EDAD_NINOS} años. Jóvenes: de ${EDAD_NINOS + 1} a ${EDAD_JOVENES}. Adultos: de ${EDAD_JOVENES + 1} en adelante.</p>`;
+      ${n.sin ? `<p class="suave">${n.sin === 1 ? 'A 1 persona le falta' : `A ${n.sin} personas les falta`} el sexo o la edad: ya ${n.sin === 1 ? 'cuenta' : 'cuentan'} en el total, pero todavía no en los grupos.</p>` : ''}
+      <p class="suave">Niños: 0 a 11 años. Jóvenes: 12 a 25. Adultos: 26 en adelante.</p>
+      <div class="graficos">
+        <section class="tarjeta"><h3>Por edad</h3>${barras(EDADES.map(([k, t]) => [t, cuenta((p) => p.edad === k)]), gente.length)}</section>
+        <section class="tarjeta"><h3>Por código de asistencia</h3>${barras([...CODIGOS_TEXTO.map(([k, t]) => [t, cuenta((p) => p.codigo === k)]), ['Sin clasificar', cuenta((p) => !p.codigo), 'alerta']], gente.length)}</section>
+      </div>`;
   }
-  const filaCenso = (p) => `<div class="fila censo-fila" data-integrante="${p.id}" data-buscar="${esc(p.nombre + ' | ' + p.casa)}">
-    <div><b>${esc(p.nombre)}</b><div class="suave">${esc(p.casa)}</div></div>
-    <select aria-label="¿Mujer u hombre?"><option value="">Elija…</option><option value="F" ${p.sexo === 'F' ? 'selected' : ''}>Mujer</option><option value="M" ${p.sexo === 'M' ? 'selected' : ''}>Hombre</option></select>
-    <input inputmode="numeric" maxlength="4" placeholder="Año, ej. 1990" aria-label="Año en que nació" value="${esc(p.nacimiento)}">
-    <span class="chip ${grupoDe(p) ? 'verde' : 'oro'}">${GRUPOS.find(([k]) => k === grupoDe(p))?.[2] || 'Falta completar'}</span></div>`;
+  const opcionesCenso = (lista, actual, vacia) => `<option value="">${vacia}</option>${lista.map(([k, t]) => `<option value="${esc(k)}" ${k === actual ? 'selected' : ''}>${esc(t)}</option>`).join('')}`;
 
   async function vistaCongregacion() {
     const { casas, iglesia: todos } = await api('censo');
     const todo = veTodo();
+    casas.forEach((p) => (p.tipo = 'casa'));
+    todos.forEach((p) => (p.tipo = 'iglesia'));
     const iglesia = todos.filter((p) => p.revisado), porRevisar = todos.filter((p) => !p.revisado);
-    const faltan = () => casas.filter((p) => !grupoDe(p)).length;
-    const textoFaltan = () => { const n = faltan(); return !casas.length ? '' : !n ? '✅ Todas las personas están completas.' : n === 1 ? 'Falta 1 persona por completar.' : `Faltan ${n} personas por completar.`; };
-    // Aviso de nombre repetido para revisar antes de aprobar
-    const parecida = (p) => {
-      const igual = (x) => x.id !== p.id && llano(x.nombre).trim() === llano(p.nombre).trim();
-      const c = casas.find(igual);
-      return c ? 'Posible repetido: está en ' + c.casa : todos.some(igual) ? 'Posible repetido: ya hay alguien con ese nombre' : '';
+    const banco = [...casas, ...iglesia].sort((a, b) => !!grupoDe(a) - !!grupoDe(b) || a.nombre.localeCompare(b.nombre, 'es'));
+    const porNombre = new Map(banco.map((p) => [p.id, p]));
+    const textoFaltan = () => {
+      const faltan = banco.filter((p) => !grupoDe(p)).length, sinCodigo = banco.filter((p) => !p.codigo).length;
+      if (!banco.length) return '';
+      return [faltan ? `Faltan ${faltan} por completar (sexo o edad).` : '✅ Todos tienen sexo y edad.', sinCodigo ? `${sinCodigo} sin clasificar.` : '✅ Todos están clasificados.'].join(' ');
     };
-    const anio = new Date().getFullYear();
+    // ¿Ya está en una casa? Se comparan nombre (sin importar orden, tildes ni si falta un apellido), teléfono y edad aproximada
+    const PARTICULAS = ['de', 'del', 'la', 'las', 'los', 'y', 'e'];
+    const palabras = (t) => llano(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w && !PARTICULAS.includes(w));
+    const tel8 = (t) => { const n = String(t || '').replace(/\D/g, ''); return n.length >= 8 ? n.slice(-8) : ''; };
+    const rango = (p) => EDADES.findIndex(([k]) => k === p.edad);
+    // 0 = no se parecen, 1 = posible, 2 = muy probable
+    const semejanza = (a, b) => {
+      const A = palabras(a.nombre), B = palabras(b.nombre), [corto, largo] = A.length <= B.length ? [A, B] : [B, A];
+      if (!corto.length || !corto.every((w) => largo.includes(w)) || (corto.length < 2 && A.length !== B.length)) return 0;
+      // Mismo nombre pero edades muy distintas: casi seguro padre e hijo, no la misma persona
+      const dif = rango(a) >= 0 && rango(b) >= 0 ? Math.abs(rango(a) - rango(b)) : null;
+      if (dif !== null && dif > 1) return 0;
+      return (tel8(a.telefono) && tel8(a.telefono) === tel8(b.telefono)) || (corto.length === largo.length && dif === 0) ? 2 : 1;
+    };
+    // La coincidencia más fuerte: primero entre las casas y, si se pide, entre lo que ya llegó al censo
+    const parecida = (p, conCenso = true) => {
+      let mejor = null;
+      for (const x of [...casas, ...(conCenso ? todos.filter((t) => t.id !== p.id) : [])]) {
+        const n = semejanza(p, x);
+        if (n && (!mejor || n > mejor.nivel)) mejor = { nivel: n, quien: x, donde: x.tipo };
+      }
+      if (!mejor) return null;
+      const lugar = mejor.donde === 'casa' ? 'de ' + mejor.quien.casa : 'ya anotada en el censo';
+      return { ...mejor, texto: `${mejor.nivel === 2 ? 'Muy probable' : 'Posible'}: ${mejor.donde === 'casa' ? 'es' : 'repetida con'} ${mejor.quien.nombre}, ${lugar}` };
+    };
+    const etiqueta = (p, conCenso = true) => { const c = parecida(p, conCenso); return c ? `<span class="chip ${c.nivel === 2 ? 'rojo' : 'oro'}">${esc(c.texto)}</span>` : ''; };
     const editar = (p = {}) => ventana(p.id ? 'Editar persona' : 'Agregar persona que solo asiste a la iglesia',
       campo('nombre', 'Nombre completo', p.nombre, 'required')
       + lista('sexo', '¿Mujer u hombre?', [['', 'Elija…'], ['F', 'Mujer'], ['M', 'Hombre']], p.sexo)
-      + campo('nacimiento', 'Año en que nació', p.nacimiento, `type="number" required min="${anio - 115}" max="${anio}" placeholder="Ej: 1990" inputmode="numeric"`)
+      + lista('edad', 'Edad aproximada', [['', 'Elija…'], ...EDADES], p.edad)
+      + lista('codigo', 'Código de asistencia', [['', 'Sin clasificar'], ...CODIGOS_TEXTO], p.codigo)
       + campo('telefono', 'Teléfono (opcional)', p.telefono, 'type="tel"')
       + (p.id && !p.revisado ? '<p class="suave" style="margin-top:12px">Al guardar queda aprobada y empieza a contar.</p>' : ''),
       (d) => api('censo/' + (p.id || 'nueva'), 'POST', d));
-    const edad = (p) => { const e = anio - p.nacimiento; return e < 1 ? 'menos de 1 año' : e === 1 ? '1 año' : e + ' años'; };
     const bandeja = !porRevisar.length ? '' : `<h2 style="margin:28px 0 6px">Llegaron por el formulario (${porRevisar.length} por revisar)</h2>
       <p class="suave" style="margin-bottom:12px">No cuentan hasta que las apruebe.</p>
-      <div class="filas" data-corta="8" data-lista="censo-revisar">${porRevisar.map((p) => `<div class="fila"><div><b>${esc(p.nombre)}</b> ${parecida(p) ? `<span class="chip rojo">${esc(parecida(p))}</span>` : ''}
-        <div class="suave">${p.sexo === 'F' ? 'Mujer' : 'Hombre'} · ${edad(p)} · ${esc(p.telefono)}</div></div>
-        <button class="boton chico lleno" data-aprobar="${p.id}">Aprobar</button><button class="boton chico" data-editar="${p.id}">Editar</button><button class="boton chico" data-eliminar="${p.id}">Eliminar</button></div>`).join('')}</div>
+      <div class="filas" data-corta="8" data-lista="censo-revisar">${porRevisar.map((p) => `<div class="fila"><div><b>${esc(p.nombre)}</b> ${etiqueta(p)}
+        <div class="suave">${p.sexo === 'F' ? 'Mujer' : 'Hombre'} · ${textoEdad(p.edad)} · ${esc(p.telefono)}</div></div>
+        ${parecida(p)?.donde === 'casa' ? `<button class="boton chico lleno" data-fusionar="${p.id}|${parecida(p).quien.id}">Es la misma persona</button>` : ''}
+        <button class="boton chico ${parecida(p) ? '' : 'lleno'}" data-aprobar="${p.id}">Aprobar</button><button class="boton chico" data-editar="${p.id}">Editar</button><button class="boton chico" data-eliminar="${p.id}">${parecida(p)?.donde === 'iglesia' ? 'Quitar repetida' : 'Eliminar'}</button></div>`).join('')}</div>
       ${porRevisar.filter((p) => !parecida(p)).length > 1 ? '<div class="acciones"><button class="boton" data-todas="1">Aprobar todas las que no parecen repetidas</button></div>' : ''}`;
-    const soloIglesia = `<h2 style="margin:28px 0 12px">Solo asisten a la iglesia (${iglesia.length})</h2>
-      <div class="filas columnas2" data-corta="10" data-lista="censo-iglesia">${iglesia.map((p) => ficha(
-        `data-buscar="${esc(p.nombre + ' | ' + (p.telefono || ''))}"`,
-        `<b>${esc(p.nombre)}</b><div class="suave">${edad(p)}</div>`,
-        `<span class="chip">${GRUPOS.find(([k]) => k === grupoDe(p))[2]}</span>`,
-        `${p.telefono ? `<span class="suave">${esc(p.telefono)}</span>` : ''}${contactar(p, 'Nos alegra que nos acompañe en la iglesia. ¿Le gustaría conocer una Casa de Comunión?')}
-        <button class="boton chico" data-editar="${p.id}">Editar</button><button class="boton chico" data-eliminar="${p.id}">Eliminar</button>`)).join('') || vacio('Todavía no hay nadie anotado. Muestre el código QR un domingo o agregue personas.')}</div>`;
-    const ordenadas = [...casas].sort((a, b) => !!grupoDe(a) - !!grupoDe(b));
-    const deCasas = `<h2 style="margin:28px 0 6px">${todo ? 'Personas de las Casas de Comunión' : 'Personas de su Casa de Comunión'}</h2>
-      ${casas.length ? `<p class="suave" style="margin-bottom:12px"><b data-faltan>${textoFaltan()}</b> Elija si es mujer u hombre y escriba el año en que nació. Se guarda solo.</p>
-      <div class="filas" data-corta="12" data-lista="censo-casas">${ordenadas.map(filaCenso).join('')}</div>`
-      : vacio(todo ? 'Todavía no hay integrantes en las casas.' : 'No tiene integrantes en su casa todavía. Agréguelos en la sección Registro.')}`;
+    // Quienes ya aparecen en una casa (por ejemplo, su guía los agregó después de que se anotaron como oyentes)
+    const yaEnCasa = iglesia.filter((p) => parecida(p, false)?.nivel === 2);
+    const filaBanco = (p) => `<div class="fila censo-fila" data-persona="${p.id}">
+      <div><b>${esc(p.nombre)}</b><div class="suave" data-lugar>${esc(lugarDe(p))}${p.codigo && p.codigo_por ? ' · Clasificó: ' + esc(p.codigo_por) : ''}</div>${p.tipo === 'iglesia' ? etiqueta(p, false) : ''}</div>
+      <select data-k="sexo" aria-label="¿Mujer u hombre?">${opcionesCenso([['F', 'Mujer'], ['M', 'Hombre']], p.sexo, 'Sexo')}</select>
+      <select data-k="edad" aria-label="Edad aproximada">${opcionesCenso(EDADES, p.edad, 'Edad')}</select>
+      <select data-k="codigo" aria-label="Código de asistencia">${opcionesCenso(CODIGOS_TEXTO, p.codigo, 'Sin clasificar')}</select>
+      <span class="chip ${grupoDe(p) ? 'verde' : 'oro'}" data-grupo>${nombreGrupo(p)}</span>
+      ${p.tipo === 'iglesia' && todo ? `<div class="censo-acciones">${parecida(p, false) ? `<button class="boton chico lleno" data-fusionar="${p.id}|${parecida(p, false).quien.id}">Es la misma persona</button>` : ''}
+        ${contactar(p, 'Nos alegra que nos acompañe en la iglesia. ¿Le gustaría conocer una Casa de Comunión?')}<button class="boton chico" data-editar="${p.id}">Editar</button><button class="boton chico" data-eliminar="${p.id}">Eliminar</button></div>` : ''}</div>`;
+    const lugares = [...new Map(casas.map((p) => [p.casa_id, p.casa])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
+    const bancoHtml = `<h2 style="margin:28px 0 6px">${todo ? 'Banco de personas' : 'Personas de su Casa de Comunión'}</h2>
+      ${banco.length ? `<p class="suave"><b data-faltan>${textoFaltan()}</b> Elija mujer u hombre, la edad aproximada y el código. Todo se guarda solo.</p>
+        ${yaEnCasa.length ? `<p class="suave" style="margin-top:8px">⚠️ ${yaEnCasa.length === 1 ? '1 persona parece' : yaEnCasa.length + ' personas parecen'} estar ya en una Casa de Comunión. Búsquela abajo y únala para que no se cuente dos veces.</p>` : ''}
+        <div class="censo-filtros">
+          <input type="search" data-f="q" placeholder="Buscar persona" aria-label="Buscar" value="${esc(filtrosCenso.q)}">
+          <select data-f="lugar" aria-label="Lugar"><option value="">Todos los lugares</option>${todo ? '<option value="_iglesia">Solo asisten a la iglesia</option>' : ''}${lugares.map(([id, t]) => `<option value="${esc(id)}">${esc(t)}</option>`).join('')}</select>
+          <select data-f="codigo" aria-label="Código"><option value="">Todos los códigos</option><option value="_">Sin clasificar</option>${CODIGOS_TEXTO.map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select>
+          <select data-f="edad" aria-label="Edad"><option value="">Todas las edades</option>${EDADES.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+        </div>
+        <p class="suave" data-cuenta></p>
+        <div class="filas" data-corta="15" data-lista="censo-banco">${banco.map(filaBanco).join('')}</div>`
+      : vacio(todo ? 'Todavía no hay personas. Muestre el código QR un domingo o agregue personas.' : 'No tiene integrantes en su casa todavía. Agréguelos en la sección Registro.')}`;
     return [`${cabeza('Congregación', todo ? '<a class="boton" href="/censo-qr" target="_blank" rel="noopener">Código QR</a><button class="boton" data-imprimir="1">Imprimir / PDF</button><button class="boton lleno" data-nueva="1">Agregar persona</button>' : '')}
-      ${todo ? `<div data-resumen>${resumenCenso(casas, iglesia)}</div>` : ''}
-      ${casas.length || todos.length ? `<div style="margin-top:18px">${buscador('congregacion', todo ? 'Buscar por nombre, casa o teléfono' : 'Buscar por nombre')}</div>` : ''}
-      ${todo ? bandeja + soloIglesia : ''}${deCasas}`,
+      ${todo ? `<div data-resumen>${resumenCenso(casas, iglesia)}</div>` : ''}${todo ? bandeja : ''}${bancoHtml}`,
     (el) => {
-      enlazarBuscador(el);
-      $$('[data-integrante]', el).forEach((f) => {
-        const p = casas.find((x) => x.id === f.dataset.integrante), sexo = $('select', f), ano = $('input', f), chip = $('.chip', f);
-        // Se guarda en cuanto están los dos datos, sin redibujar para no interrumpir a quien va llenando la lista
+      const caja = $('[data-lista=censo-banco]', el);
+      // Buscar y filtrar a la vez. Lo que se edita no desaparece al instante: el filtro se aplica al cambiarlo
+      const filtrar = () => {
+        const palabras = llano(filtrosCenso.q).split(/\s+/).filter(Boolean);
+        let vistas = 0;
+        for (const f of $$('[data-persona]', caja)) {
+          const p = porNombre.get(f.dataset.persona), x = filtrosCenso;
+          const ok = (!x.lugar || x.lugar === (p.tipo === 'casa' ? p.casa_id : '_iglesia')) && (!x.codigo || (x.codigo === '_' ? !p.codigo : x.codigo === p.codigo))
+            && (!x.edad || x.edad === p.edad) && palabras.every((w) => llano(`${p.nombre} ${p.telefono || ''} ${lugarDe(p)}`).includes(w));
+          f.hidden = !ok; if (ok) vistas++;
+        }
+        caja.classList.toggle('buscando', !!(filtrosCenso.q || filtrosCenso.lugar || filtrosCenso.codigo || filtrosCenso.edad));
+        $('[data-cuenta]', el).textContent = vistas === banco.length ? `${banco.length} ${banco.length === 1 ? 'persona' : 'personas'}` : `Mostrando ${vistas} de ${banco.length}`;
+      };
+      if (caja) {
+        for (const c of $$('[data-f]', el)) {
+          c.value = filtrosCenso[c.dataset.f] || '';
+          if (c.value !== (filtrosCenso[c.dataset.f] || '')) { c.value = ''; filtrosCenso[c.dataset.f] = ''; }
+          c.oninput = c.onchange = () => { filtrosCenso[c.dataset.f] = c.value; filtrar(); };
+        }
+        filtrar();
+        // Cada cambio se guarda por separado y en orden, sin redibujar para no interrumpir a quien va llenando la lista
         let cola = Promise.resolve();
-        const guardar = () => {
-          if (!sexo.value || !/^\d{4}$/.test(ano.value)) return;
-          const d = { sexo: sexo.value, nacimiento: Number(ano.value) };
-          if (d.sexo === p.sexo && d.nacimiento === p.nacimiento) return;
-          chip.className = 'chip'; chip.textContent = 'Guardando…';
-          cola = cola.then(() => api(`censo/${p.id}/integrante`, 'POST', d)).then(() => {
-            Object.assign(p, d);
-            chip.className = 'chip verde'; chip.textContent = GRUPOS.find(([k]) => k === grupoDe(p))[2];
-            $('[data-faltan]', el).textContent = textoFaltan();
-            if (todo) $('[data-resumen]', el).innerHTML = resumenCenso(casas, iglesia);
-          }).catch((e) => { chip.className = 'chip rojo'; chip.textContent = 'No se guardó'; aviso(e.message); });
-        };
-        sexo.onchange = guardar; ano.oninput = guardar;
-      });
+        $$('[data-persona]', caja).forEach((f) => {
+          const p = porNombre.get(f.dataset.persona);
+          $$('select[data-k]', f).forEach((sel) => {
+            sel.onchange = () => {
+              const k = sel.dataset.k, valor = sel.value;
+              if (k !== 'codigo' && !valor) { sel.value = p[k] || ''; return; }
+              cola = cola.then(() => api(`censo/${p.id}/ficha`, 'POST', { tipo: p.tipo, [k]: valor })).then((r) => {
+                p[k] = valor || null;
+                if (k === 'codigo') p.codigo_por = r.por;
+                const chip = $('[data-grupo]', f); chip.className = 'chip ' + (grupoDe(p) ? 'verde' : 'oro'); chip.textContent = nombreGrupo(p);
+                $('[data-lugar]', f).textContent = lugarDe(p) + (p.codigo && p.codigo_por ? ' · Clasificó: ' + p.codigo_por : '');
+                $('[data-faltan]', el).textContent = textoFaltan();
+                if (todo) $('[data-resumen]', el).innerHTML = resumenCenso(casas, iglesia);
+              }).catch((e) => { sel.value = p[k] || ''; aviso('No se guardó: ' + e.message); });
+            };
+          });
+        });
+      }
       alClic(el, 'nueva', () => editar());
       alClic(el, 'editar', (id) => editar(todos.find((p) => p.id === id)));
       alClic(el, 'aprobar', async (id) => { await api('censo/aprobar', 'POST', { ids: [id] }); aviso('Aprobada'); await pintar(); });
@@ -895,26 +963,188 @@
         if (!confirm(`¿Aprobar ${ids.length} personas? Empezarán a contar en el censo.`)) return;
         await api('censo/aprobar', 'POST', { ids }); aviso('Aprobadas'); await pintar();
       });
+      alClic(el, 'fusionar', async (v) => {
+        const [id, integrante] = v.split('|'), c = casas.find((x) => x.id === integrante);
+        if (!confirm(`¿${todos.find((p) => p.id === id).nombre} es la misma persona que ${c.nombre}, de ${c.casa}? Se quita del censo de oyentes y se completan sus datos en la casa. No se puede deshacer.`)) return;
+        await api(`censo/${id}/fusionar`, 'POST', { integrante_id: integrante }); aviso('Unidas en una sola persona'); await pintar();
+      });
       alClic(el, 'eliminar', async (id) => {
         if (!confirm(`¿Eliminar a ${todos.find((p) => p.id === id).nombre} del censo? No se puede deshacer.`)) return;
         await api('censo/' + id, 'DELETE'); aviso('Eliminada'); await pintar();
       });
       alClic(el, 'imprimir', () => {
         // Solo cifras: la hoja impresa no lleva nombres
-        const columnasCenso = (t, gente) => `<tr><td>${esc(t)}</td>${GRUPOS.map(([k]) => `<td>${gente.filter((p) => grupoDe(p) === k).length}</td>`).join('')}<td>${gente.filter((p) => !grupoDe(p)).length}</td><td><b>${gente.length}</b></td></tr>`;
+        const tabla = (titulo, columnas, filas) => `<h2>${titulo}</h2><table><tr><th></th>${columnas.map(([t]) => `<th>${t}</th>`).join('')}<th>Total</th></tr>
+          ${filas.map(([t, gente]) => `<tr><td>${esc(t)}</td>${columnas.map(([, f]) => `<td>${gente.filter(f).length}</td>`).join('')}<td><b>${gente.length}</b></td></tr>`).join('')}</table>`;
         const nombres = [...new Set(casas.map((p) => p.casa))].sort((a, b) => a.localeCompare(b, 'es'));
+        const filas = [...nombres.map((c) => [c, casas.filter((p) => p.casa === c)]), ['Solo asisten a la iglesia', iglesia], ['TOTAL', [...casas, ...iglesia]]];
         $('#hoja').innerHTML = `<div class="vertical"><h1>CENSO DE LA IGLESIA CASA DE COMUNIÓN</h1><p>Generado el ${fecha(iso())}</p>
-          <table><tr><th></th>${GRUPOS.map(([, , t]) => `<th>${t}</th>`).join('')}<th>Sin completar</th><th>Total</th></tr>
-          ${nombres.map((c) => columnasCenso(c, casas.filter((p) => p.casa === c))).join('')}
-          ${columnasCenso('Solo asisten a la iglesia', iglesia)}${columnasCenso('TOTAL', [...casas, ...iglesia])}</table></div>`;
+          ${tabla('Por grupo', [...GRUPOS.map(([k, , t]) => [t, (p) => grupoDe(p) === k]), ['Sin completar', (p) => !grupoDe(p)]], filas)}
+          ${tabla('Por edad', EDADES.map(([k, t]) => [t, (p) => p.edad === k]), filas)}
+          ${tabla('Por código de asistencia', [...CODIGOS_TEXTO.map(([k, t]) => [t, (p) => p.codigo === k]), ['Sin clasificar', (p) => !p.codigo]], filas)}</div>`;
         print();
       });
     }];
   }
 
+  // ---------- Mensajes y avisos ----------
+  // Se consultan al arrancar, al abrir la vista y tras enviar o leer; sin temporizador para no renovar la sesión por inactividad
+  let buzon = { recibidos: [], enviados: [], sinLeer: 0 }, pestanaMsg = 'recibidos';
+  const cuandoMsg = (t) => new Date(t).toLocaleString('es-CR', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const conSaltos = (t) => esc(t).replace(/\n/g, '<br>');
+  const marcarSinLeer = (n) => $$('.insignia-msg').forEach((b) => { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; });
+  async function revisarMensajes() {
+    if (!yo || yo.debeCambiar || !yo.terminos) return;
+    try { buzon = await api('mensajes'); marcarSinLeer(buzon.sinLeer); } catch { /* no debe romper el arranque */ }
+  }
+  async function cargarAvisosPendientes() {
+    const caja = $('#pendientes');
+    if (!caja || !yo) return;
+    try {
+      const lista = await api('avisos');
+      if (!Array.isArray(lista) || !lista.length) { caja.innerHTML = ''; return; }
+      caja.innerHTML = lista.map((a) => `<section class="aviso-tarjeta" aria-label="Aviso">
+        <div class="suave">📢 Aviso de ${esc(a.autor || 'la iglesia')}${a.autor_rol ? ' · ' + esc(ROLES[a.autor_rol] || a.autor_rol) : ''} · ${cuandoMsg(a.creado)}</div>
+        <h2>${esc(a.titulo)}</h2><p>${conSaltos(a.texto)}</p>
+        <button type="button" class="boton lleno" data-enterado="${esc(a.id)}">Enterado</button></section>`).join('');
+      alClic(caja, 'enterado', async (id) => {
+        await api(`avisos/${id}/enterado`, 'POST', {});
+        $$('[data-enterado]', caja).find((b) => b.dataset.enterado === id)?.closest('.aviso-tarjeta')?.remove();
+      });
+    } catch { /* sin avisos si falla la red */ }
+  }
+
+  async function vistaMensajes() {
+    const gestion = veTodo();
+    if (pestanaMsg === 'avisos' && !gestion) pestanaMsg = 'recibidos';
+    const [b, ga] = await Promise.all([api('mensajes'), pestanaMsg === 'avisos' ? api('avisos/gestion') : null]);
+    buzon = b; marcarSinLeer(b.sinLeer);
+    const tabs = [['recibidos', 'Recibidos' + (b.sinLeer ? ` (${b.sinLeer})` : '')], ['enviados', 'Enviados'], ...(gestion ? [['avisos', 'Avisos']] : [])];
+    const pest = `<div class="estados pestanas">${tabs.map(([k, t]) => `<button type="button" data-pestana="${k}" aria-pressed="${k === pestanaMsg}">${esc(t)}</button>`).join('')}</div>`;
+    const fila = (m, enviado) => `<button type="button" class="fila msg ${!enviado && !m.leido ? 'sin-leer' : ''}" data-ver="${esc(m.id)}">
+      <div><strong>${esc(m.asunto)}</strong><div class="suave">${enviado ? 'Para' : 'De'}: ${esc(m.nombre)} · ${cuandoMsg(m.creado)}</div></div>
+      ${enviado ? `<span class="chip ${m.leido ? 'verde' : ''}">${m.leido ? 'Leído' : 'No leído'}</span>` : m.leido ? '' : '<span class="chip oro">Nuevo</span>'}</button>`;
+    let cuerpo;
+    if (pestanaMsg === 'avisos') {
+      const total = (a) => (a.enterados || 0) + (a.faltan || 0);
+      cuerpo = `<div class="tarjeta formulario-aviso"><h2>Publicar un aviso</h2>
+        <p class="suave">Todas las personas lo verán arriba al entrar a la app, hasta que toquen «Enterado».</p>
+        <label for="av_titulo">Título</label><input id="av_titulo" maxlength="100" autocomplete="off">
+        <label for="av_texto">Texto</label><textarea id="av_texto" rows="4" maxlength="1000"></textarea>
+        <label for="av_vence">Vence (opcional)</label><input id="av_vence" type="date" min="${iso()}">
+        <div class="acciones"><button type="button" class="boton lleno" data-publicar="1">Publicar aviso</button></div></div>
+        <h2 class="subtitulo">Avisos publicados</h2>
+        ${ga.length ? `<div class="filas" data-corta="8" data-lista="avisosg">${ga.map((a) => `<div class="fila aviso-gestion">
+          <div><strong>${esc(a.titulo)}</strong><div class="suave">${esc(a.autor)} · ${cuandoMsg(a.creado)}${/^\d{4}-\d{2}-\d{2}/.test(String(a.vence || '')) ? ' · vence ' + fecha(String(a.vence).slice(0, 10)) : ''}</div>
+          <div class="texto-aviso">${conSaltos(a.texto)}</div></div>
+          <span class="chip ${!a.activo || a.vencido ? '' : a.faltan ? 'oro' : 'verde'}">${!a.activo ? 'Retirado' : a.vencido ? 'Vencido' : 'Activo'}</span>
+          <span class="chip">${a.enterados || 0} de ${total(a)} enterados${a.faltan ? ` · faltan ${a.faltan}` : ''}</span>
+          ${a.activo ? `<button type="button" class="boton chico" data-retirar="${esc(a.id)}">Retirar</button>` : ''}</div>`).join('')}</div>` : vacio('Todavía no ha publicado avisos.')}`;
+    } else {
+      const l = pestanaMsg === 'enviados' ? b.enviados : b.recibidos;
+      cuerpo = l.length ? `<div class="filas" data-corta="12" data-lista="msg-${pestanaMsg}">${l.map((m) => fila(m, pestanaMsg === 'enviados')).join('')}</div>`
+        : vacio(pestanaMsg === 'enviados' ? 'Todavía no ha enviado mensajes.' : 'No tiene mensajes.');
+    }
+    return [`<div class="mensajes">${cabeza('Mensajes', '<button type="button" class="boton lleno" data-nuevo="1">✉️ Nuevo mensaje</button>')}${pest}${cuerpo}</div>`, (c) => {
+      alClic(c, 'pestana', (p) => { pestanaMsg = p; return pintar(); });
+      alClic(c, 'nuevo', () => nuevoMensaje());
+      alClic(c, 'ver', (id) => {
+        const enviado = pestanaMsg === 'enviados';
+        return abrirMensaje((enviado ? b.enviados : b.recibidos).find((m) => String(m.id) === id), enviado);
+      });
+      alClic(c, 'publicar', async () => {
+        const titulo = $('#av_titulo', c).value.trim(), texto = $('#av_texto', c).value.trim(), vence = $('#av_vence', c).value;
+        if (!titulo || !texto) throw new Error('Escriba el título y el texto del aviso.');
+        await api('avisos', 'POST', vence ? { titulo, texto, vence } : { titulo, texto });
+        aviso('Aviso publicado'); await pintar();
+      });
+      alClic(c, 'retirar', async (id) => {
+        if (!confirm('¿Retirar este aviso? Dejará de mostrarse a todos.')) return;
+        await api('avisos/' + id, 'DELETE'); aviso('Aviso retirado'); await pintar();
+      });
+    }];
+  }
+
+  async function abrirMensaje(m, enviado) {
+    if (!m) return;
+    ventana(m.asunto, `<p class="suave">${enviado ? 'Para' : 'De'}: <b>${esc(m.nombre)}</b> · ${esc(ROLES[m.rol] || m.rol || '')} · ${cuandoMsg(m.creado)}</p>
+      <div class="cuerpo-msg">${conSaltos(m.texto)}</div>`);
+    const acc = $('#modal .acciones');
+    const quitar = document.createElement('button');
+    quitar.type = 'button'; quitar.className = 'boton'; quitar.textContent = '🗑️ Eliminar';
+    quitar.onclick = intentar(async () => {
+      if (!confirm('¿Eliminar este mensaje? Solo se borra de su buzón.')) return;
+      await api('mensajes/' + m.id, 'DELETE'); cerrar(); aviso('Mensaje eliminado'); await pintar();
+    });
+    acc.prepend(quitar);
+    if (!enviado && m.puedeEscribirle) {
+      const resp = document.createElement('button');
+      resp.type = 'button'; resp.className = 'boton lleno'; resp.textContent = '↩️ Responder';
+      resp.onclick = () => { cerrar(); nuevoMensaje({ para: m.usuario_id, asunto: /^re:/i.test(m.asunto) ? m.asunto : ('Re: ' + m.asunto).slice(0, 120) }); };
+      acc.append(resp);
+    }
+    if (!enviado && !m.leido) {
+      m.leido = true;
+      try { await api(`mensajes/${m.id}/leer`, 'POST', {}); await pintar(); } catch { m.leido = false; }
+    }
+  }
+
+  async function nuevoMensaje(previo = {}) {
+    let gente;
+    try { gente = await api('mensajes/destinatarios'); } catch (e) { return aviso(e.message); }
+    const todos = veTodo();
+    const m = $('#modal');
+    m.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Nuevo mensaje"><h2>Nuevo mensaje</h2><form class="form-msg">
+      <label for="d_buscar">Para</label>
+      <input id="d_buscar" type="search" placeholder="Buscar por nombre" autocomplete="off">
+      ${todos ? '<label class="destino todos"><input type="checkbox" id="d_todos"><span><b>Todos</b> (todas las personas de la app)</span></label>' : ''}
+      <div class="destinos" id="d_lista">${gente.map((g) => `<label class="destino" data-nombre="${esc(llano(g.nombre))}"><input type="checkbox" value="${esc(g.id)}" ${String(g.id) === String(previo.para) ? 'checked' : ''}><span>${esc(g.nombre)} <span class="suave">· ${esc(ROLES[g.rol] || g.rol)}</span></span></label>`).join('') || vacio('No hay a quién escribir.')}</div>
+      <p class="suave" id="d_cuenta"></p>
+      <label for="d_asunto">Asunto</label><input id="d_asunto" maxlength="120" required autocomplete="off" value="${esc(previo.asunto || '')}">
+      <label for="d_texto">Mensaje</label><textarea id="d_texto" rows="6" maxlength="2000" required></textarea>
+      <div class="suave contador" id="d_contador">0 / 2000</div>
+      <p class="suave">A cada persona le llegará un correo avisándole que tiene un mensaje.</p>
+      <p class="error" role="alert"></p>
+      <div class="acciones"><button type="button" class="boton" data-cerrar>Cancelar</button><button class="boton lleno">Enviar</button></div></form></div>`;
+    m.hidden = false;
+    $('[data-cerrar]', m).onclick = cerrar;
+    const form = $('form', m), cajas = $$('#d_lista input', m), uno = $('#d_todos', m);
+    const resumir = () => {
+      const n = cajas.filter((x) => x.checked).length;
+      $('#d_cuenta', m).textContent = uno?.checked ? 'Se enviará a todos.' : n ? `${n} seleccionada${n === 1 ? '' : 's'}` : 'Marque al menos una persona.';
+      cajas.forEach((x) => (x.disabled = !!uno?.checked));
+    };
+    cajas.forEach((x) => (x.onchange = resumir));
+    if (uno) uno.onchange = resumir;
+    resumir();
+    $('#d_buscar', m).oninput = (e) => {
+      const q = llano(e.target.value).split(/\s+/).filter(Boolean);
+      $$('#d_lista .destino', m).forEach((l) => (l.hidden = !q.every((p) => l.dataset.nombre.includes(p))));
+    };
+    $('#d_texto', m).oninput = (e) => ($('#d_contador', m).textContent = `${e.target.value.length} / 2000`);
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const boton = $('.lleno', form), err = $('.error', form);
+      err.textContent = '';
+      const para = uno?.checked ? 'todos' : cajas.filter((x) => x.checked).map((x) => x.value);
+      if (para !== 'todos' && !para.length) { err.textContent = 'Elija a quién enviarlo.'; return; }
+      boton.disabled = true;
+      try {
+        const r = await api('mensajes', 'POST', { para, asunto: $('#d_asunto', m).value.trim(), texto: $('#d_texto', m).value.trim() });
+        cerrar();
+        const n = r.enviados ?? (para === 'todos' ? gente.length : para.length);
+        aviso(`Mensaje enviado a ${n} persona${n === 1 ? '' : 's'}. Le llegará un correo avisándole.`);
+        pestanaMsg = 'enviados';
+        await revisarMensajes(); await pintar();
+      } catch (x) { err.textContent = x.message; boton.disabled = false; }
+    };
+    $('#d_asunto', m).focus();
+  }
+
   let casaSupervisada = '';
   const PINTORES = {
     congregacion: vistaCongregacion,
+    mensajes: vistaMensajes,
     colaboradores: () => (eventoAbierto ? vistaEvento() : pestana === 'banco' ? vistaBanco() : vistaEventos()),
     async avisos() {
       const { notificaciones, sinLeer } = await api('notificaciones');

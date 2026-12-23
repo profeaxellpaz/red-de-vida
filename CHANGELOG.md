@@ -1,5 +1,25 @@
 # Red de Vida — Historial de versiones
 
+## 2.11 (23 de diciembre de 2026)
+
+- Mensajes internos: cada usuario tiene su buzón (Recibidos y Enviados). Se puede escribir a una o varias personas; el administrador y los pastores y secretarios también pueden escribir a todos. A nadie se le permite escribirle al administrador.
+- Cada mensaje avisa por correo a quien lo recibe. El correo no incluye el texto: se lee dentro de Red de Vida.
+- Avisos para todos: pastores, secretarios y el administrador publican avisos (con fecha de vencimiento opcional) que aparecen arriba al entrar, hasta que cada persona toque «Enterado». Quien publica ve cuántos faltan.
+- Los mensajes privados no se incluyen en el respaldo.
+
+## 2.10 (23 de diciembre de 2026)
+
+- Congregación pasa a ser un solo banco con todas las personas (las de las casas y las que solo asisten a la iglesia), con filtros por lugar, código y edad.
+- Códigos de asistencia: R (asiste regularmente), M (una vez al mes), 4 (casa cuatro meses), A (una vez al año), P (primera visita) y O (otra situación). Los pone la Secretaría o el guía de la casa, y se ve quién clasificó.
+- Ya no se pide el año de nacimiento sino la edad aproximada por rangos: 0 a 5, 6 a 11, 12 a 17, 18 a 25, 26 a 59 y 60 o más. Lo que ya estaba anotado se convirtió a rangos y se borró el año.
+- El resumen muestra también las cifras por edad y por código.
+
+## 2.9 (23 de diciembre de 2026)
+
+- Congregación: el sistema detecta si alguien anotado como oyente ya está en una Casa de Comunión. Compara el nombre (aunque cambie el orden, falten tildes o un apellido), el teléfono y el año de nacimiento, e indica si es «Muy probable» o «Posible».
+- Botón «Es la misma persona»: completa la ficha de la casa con el sexo y el año del formulario y quita el duplicado del censo.
+- Si una persona ya aprobada como oyente después aparece en una casa, la lista lo avisa.
+
 ## 2.8 (16 de diciembre de 2026)
 
 - El formulario del censo y la pantalla del código QR se titulan «Somos familia».
