@@ -13,7 +13,7 @@
   const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const TIPOS = { casa: 'Casa de Comunión', celebracion: 'Celebración General', formacion: 'Escuela de Formación', guias: 'Reunión de Guías y Encargados', colaboradores: 'Reunión de Colaboradores', pesca: 'Tirar las Redes', cumple: 'Cumpleaños', salida: 'Salida en grupo', otro: 'Otra' };
   let yo = null;
-  const PIE = '<footer class="version">Red de Vida · Versión 2.11 · Iglesia Casa de Comunión</footer>';
+  const PIE = '<footer class="version">Red de Vida · Versión 2.12 · Iglesia Casa de Comunión</footer>';
   // Preferencias de este dispositivo: tema y menú lateral
   // Las preferencias de pantalla solo se guardan si la persona aceptó las cookies (ver /legal.js)
   const OPCIONALES = ['tema', 'menu', 'calendario'];
@@ -805,7 +805,7 @@
   // Edad aproximada por rangos: nunca se guarda la fecha de nacimiento
   const EDADES = [['0-5', '0 a 5 años'], ['6-11', '6 a 11 años'], ['12-17', '12 a 17 años'], ['18-25', '18 a 25 años'], ['26-59', '26 a 59 años'], ['60+', '60 años o más']];
   // Códigos que usa la Secretaría para saber cada cuánto asiste la persona
-  const CODIGOS = [['R', 'Asiste regularmente'], ['M', 'Una vez al mes'], ['4', 'Casa cuatro meses'], ['A', 'Una vez al año'], ['P', 'Primera visita'], ['O', 'Otra situación']];
+  const CODIGOS = [['R', 'Asiste regularmente'], ['M', 'Una vez al mes'], ['4', 'Cada cuatro meses'], ['A', 'Una vez al año'], ['P', 'Primera visita'], ['O', 'Otra situación']];
   const CODIGOS_TEXTO = CODIGOS.map(([k, t]) => [k, `${k} · ${t}`]);
   const GRUPOS = [['ninos', '👧', 'Niños'], ['jovenes', '🧑', 'Jóvenes'], ['mujeres', '👩', 'Mujeres adultas'], ['hombres', '👨', 'Hombres adultos']];
   const grupoDe = (p) => {

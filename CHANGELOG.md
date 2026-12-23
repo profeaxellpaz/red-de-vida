@@ -1,5 +1,9 @@
 # Red de Vida — Historial de versiones
 
+## 2.12 (23 de diciembre de 2026)
+
+- El código 4 ahora dice «Cada cuatro meses» (la persona asiste una vez cada cuatro meses).
+
 ## 2.11 (23 de diciembre de 2026)
 
 - Mensajes internos: cada usuario tiene su buzón (Recibidos y Enviados). Se puede escribir a una o varias personas; el administrador y los pastores y secretarios también pueden escribir a todos. A nadie se le permite escribirle al administrador.
