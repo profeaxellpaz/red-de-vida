@@ -124,7 +124,7 @@ body:has(.modal:not([hidden])) { overflow: hidden; }
   .lateral nav a { padding-block: 6px; }
   .cuenta { padding-top: 8px; }
 }
-.acceso form::after { content: 'Red de Vida · Versión 2.13'; display: block; margin-top: 18px; color: var(--suave); font-size: .78rem; }
+.acceso form::after { content: 'Red de Vida · Versión 2.14'; display: block; margin-top: 18px; color: var(--suave); font-size: .78rem; }
 .version { margin-top: 32px; text-align: center; color: var(--suave); font-size: .78rem; }
 #mas, .velo, .mas-lista { display: none; }
 @media (min-width: 861px) {
@@ -433,3 +433,5 @@ select { padding-inline: 12px 8px; }
 .form-msg .rico { min-height: 40vh; }
 .dos-aviso { display: grid; grid-template-columns: 1fr; gap: 0 14px; }
 @media (min-width: 800px) { .dos-aviso { grid-template-columns: 2fr 1fr; } }
+
+.enlace { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; min-height: 32px; text-align: left; overflow-wrap: anywhere; }

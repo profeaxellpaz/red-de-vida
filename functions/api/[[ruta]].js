@@ -44,6 +44,8 @@ const exigir = (condicion, mensaje, estado = 400) => { if (!condicion) throw new
 const texto = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const esFecha = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 const uid = () => crypto.randomUUID();
+// Para comparar nombres sin importar tildes, mayúsculas ni espacios de más
+const nombrePlano = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 // Censo: sexo, edad aproximada (por rangos) y código de asistencia que pone la Secretaría o el guía
 const EDADES = ['0-5', '6-11', '12-17', '18-25', '26-59', '60+'];
 const CODIGOS = ['R', 'M', '4', 'A', 'P', 'O'];
@@ -606,7 +608,7 @@ async function atender(request, env, avisar) {
         LEFT JOIN usuarios g2 ON g2.id = c.guia2_id LEFT JOIN usuarios e ON e.id = c.encargado_id ORDER BY c.nombre`,
       'Integrantes': `SELECT c.nombre AS casa, i.nombre, i.telefono, CASE i.sexo WHEN 'F' THEN 'mujer' WHEN 'M' THEN 'hombre' END AS sexo, i.edad, i.codigo,
         CASE i.activo WHEN 1 THEN 'sí' ELSE 'no' END AS activo FROM integrantes i JOIN casas c ON c.id = i.casa_id ORDER BY c.nombre, i.nombre`,
-      'Solo asisten a la iglesia': `SELECT nombre, telefono, CASE sexo WHEN 'F' THEN 'mujer' ELSE 'hombre' END AS sexo, edad, codigo,
+      'Solo asisten a la iglesia': `SELECT nombre, telefono, CASE sexo WHEN 'F' THEN 'mujer' WHEN 'M' THEN 'hombre' ELSE '' END AS sexo, edad, codigo,
         CASE revisado WHEN 1 THEN 'sí' ELSE 'no' END AS revisado FROM censo ORDER BY nombre`,
       'Reportes': `SELECT c.nombre AS casa, r.fecha, r.ofrenda, CASE r.meta WHEN 1 THEN 'Sí' WHEN 0 THEN 'No' END AS meta_corban, r.visitas, r.tema, r.observaciones, x.nombre AS enviado_por
         FROM reportes r JOIN casas c ON c.id = r.casa_id LEFT JOIN usuarios x ON x.id = r.creado_por ORDER BY r.fecha, c.nombre`,
@@ -914,6 +916,26 @@ async function atender(request, env, avisar) {
     await db.prepare('UPDATE integrantes SET activo = 0 WHERE id = ?').bind(id).run();
     return json({ ok: true });
   }
+  // Deja la casa pero sigue en la iglesia: pasa a "solo asisten". Como al quitar, la fila queda inactiva y conserva sus asistencias
+  if (recurso === 'integrantes' && m === 'POST' && sub === 'salir') {
+    const i = await db.prepare('SELECT casa_id, nombre, telefono FROM integrantes WHERE id = ? AND activo = 1').bind(id).first();
+    exigir(i, 'Esa persona ya no está en la lista.', 404);
+    await exigirCasa(db, u, i.casa_id);
+    // Sin teléfono no se puede saber si es la misma persona o alguien con el mismo nombre: se conserva a las dos
+    const digitos = (v) => String(v ?? '').replace(/\D/g, '');
+    const tel = digitos(i.telefono);
+    const ya = tel && (await db.prepare('SELECT id, nombre, telefono FROM censo').all()).results
+      .find((c) => digitos(c.telefono) === tel && nombrePlano(c.nombre) === nombrePlano(i.nombre));
+    const nuevo = uid();
+    const hechos = await db.batch([
+      // En censo el sexo es obligatorio: si falta en la casa queda vacío, por completar
+      ...(ya ? [] : [db.prepare(`INSERT INTO censo (id,nombre,telefono,sexo,edad,codigo,codigo_por,revisado,creado)
+        SELECT ?1, nombre, telefono, COALESCE(sexo, ''), edad, codigo, codigo_por, 1, ?2 FROM integrantes WHERE id = ?3 AND activo = 1`).bind(nuevo, Date.now(), id)]),
+      db.prepare('UPDATE integrantes SET activo = 0 WHERE id = ? AND activo = 1').bind(id)
+    ]);
+    exigir(hechos.at(-1).meta.changes, 'Esa persona ya no está en la lista.', 404);
+    return json({ ok: true, censo_id: ya ? ya.id : nuevo, ya_estaba: !!ya });
+  }
 
   // ---------- Congregación (censo) ----------
   if (recurso === 'censo') {
@@ -923,7 +945,8 @@ async function atender(request, env, avisar) {
         FROM integrantes i JOIN casas c ON c.id = i.casa_id WHERE i.activo = 1 AND i.casa_id IN (SELECT value FROM json_each(?))
         ORDER BY c.nombre, i.nombre COLLATE NOCASE`).bind(JSON.stringify(activas.map((c) => c.id))).all()).results;
       if (!todo) return json({ casas, iglesia: [] });
-      return json({ casas, iglesia: (await db.prepare('SELECT * FROM censo ORDER BY revisado, nombre COLLATE NOCASE').all()).results });
+      return json({ casas, iglesia: (await db.prepare('SELECT * FROM censo ORDER BY revisado, nombre COLLATE NOCASE').all()).results,
+        casasLista: activas.map((c) => ({ id: c.id, nombre: c.nombre })) });
     }
     // Ficha de una persona del banco. Los guías completan las de su casa; la Secretaría, el Pastor y el Administrador, cualquiera
     if (m === 'POST' && sub === 'ficha') {
@@ -957,12 +980,37 @@ async function atender(request, env, avisar) {
       const i = await db.prepare('SELECT id FROM integrantes WHERE id = ? AND activo = 1').bind(String(b.integrante_id ?? '')).first();
       exigir(c && i, 'Esa persona ya no está en la lista.', 404);
       await db.batch([
-        db.prepare(`UPDATE integrantes SET sexo = COALESCE(sexo, ?1), edad = COALESCE(edad, ?2), telefono = CASE WHEN COALESCE(telefono, '') = '' THEN ?3 ELSE telefono END,
+        db.prepare(`UPDATE integrantes SET sexo = COALESCE(sexo, NULLIF(?1, '')), edad = COALESCE(edad, ?2), telefono = CASE WHEN COALESCE(telefono, '') = '' THEN ?3 ELSE telefono END,
           codigo_por = CASE WHEN codigo IS NULL THEN ?5 ELSE codigo_por END, codigo = COALESCE(codigo, ?4) WHERE id = ?6`)
           .bind(c.sexo, c.edad, c.telefono || '', c.codigo, c.codigo_por, i.id),
         db.prepare('DELETE FROM censo WHERE id = ?').bind(id)
       ]);
       return json({ ok: true });
+    }
+    // Empieza a ir a una casa: pasa del censo a la lista de integrantes con todos sus datos
+    if (m === 'POST' && sub === 'asignar') {
+      const c = await db.prepare('SELECT nombre, telefono FROM censo WHERE id = ?').bind(id).first();
+      exigir(c, 'Esa persona ya no está en la lista.', 404);
+      const casa = (await casasDe(db, u)).find((x) => x.id === b.casa_id);
+      exigir(casa, 'Esa casa no existe.', 404);
+      exigir(casa.activa, 'Esa casa está inactiva. Elija otra.');
+      const gente = (await db.prepare('SELECT nombre FROM integrantes WHERE casa_id = ? AND activo = 1').bind(casa.id).all()).results;
+      exigir(!gente.some((i) => nombrePlano(i.nombre) === nombrePlano(c.nombre)),
+        `En ${casa.nombre} ya hay una persona llamada ${c.nombre}. Si es la misma, use "Es la misma persona".`, 409);
+      const nuevo = uid();
+      const [alta] = await db.batch([
+        db.prepare(`INSERT INTO integrantes (id,casa_id,nombre,telefono,sexo,edad,codigo,codigo_por)
+          SELECT ?1, ?2, nombre, COALESCE(telefono, ''), NULLIF(sexo, ''), edad, codigo, codigo_por FROM censo WHERE id = ?3`).bind(nuevo, casa.id, id),
+        db.prepare('DELETE FROM censo WHERE id = ?').bind(id)
+      ]);
+      // Si otra persona la asignó en el mismo instante, aquí ya no se creó nada
+      exigir(alta.meta.changes, 'Esa persona ya no está en la lista.', 404);
+      // Igual que al agregarla desde la casa: con la boleta ya entregada entra a seguimiento
+      const ahora = periodoActual();
+      if (await db.prepare('SELECT 1 FROM registros WHERE casa_id = ? AND anio = ? AND cuatri = ?').bind(casa.id, Math.floor(ahora / 3), ahora % 3).first()) {
+        await altaAMitad(db, env, u, casa, [{ nombre: c.nombre, telefono: c.telefono || '' }], avisar);
+      }
+      return json({ ok: true, integrante_id: nuevo });
     }
     if (m === 'DELETE' && id) {
       await db.prepare('DELETE FROM censo WHERE id = ?').bind(id).run();

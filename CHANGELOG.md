@@ -1,5 +1,12 @@
 # Red de Vida — Historial de versiones
 
+## 2.14 (23 de diciembre de 2026)
+
+- Congregación: la Secretaría puede asignar a una casa a quien solo asiste a la iglesia. La persona pasa a ser integrante de la casa y conserva su sexo, edad y código.
+- Casas y Registro: nueva opción «Ya no asiste a esta casa». La persona no se borra de la iglesia: pasa a «solo asiste a la iglesia» y la Secretaría la ve en Congregación. Los guías y encargados pueden usarla en su propia casa.
+- En Congregación, el nombre de la casa lleva a esa casa; en cada casa se ven la edad y el código de sus integrantes.
+- Quien salga de una casa sin sexo anotado aparece como «Falta completar» y ya no cuenta como hombre en el respaldo.
+
 ## 2.13 (23 de diciembre de 2026)
 
 - Los mensajes y los avisos admiten formato: negrita, cursiva, subrayado, tachado, alineación (izquierda, centro, derecha, justificado), tamaño y color de letra, títulos, citas, listas y enlaces.
